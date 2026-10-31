@@ -10,6 +10,9 @@ import sys
 import time
 
 os.environ["TEXT_ENCODER_DEVICE"] = "cpu"   # keeps VRAM < ~3 GB on a T4
+# Kaggle "T4 x2": with >1 visible GPU, LLM2Vec.encode spawns a process pool and
+# pickles the 8B encoder through /dev/shm -> "unable to allocate shared memory".
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 try:  # HF token for the gated Llama-3 text encoder, stored as a Kaggle Secret named HF_TOKEN
     from kaggle_secrets import UserSecretsClient
     os.environ["HF_TOKEN"] = UserSecretsClient().get_secret("HF_TOKEN")
