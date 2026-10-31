@@ -35,6 +35,7 @@ if subprocess.run(f"{sys.executable} -c 'import motion_correction, kimodo'", she
     os.environ["SKIP_MOTION_CORRECTION_IN_SETUP"] = "1"
     sh(f"{sys.executable} -m pip install -q '/kaggle/temp/kimodo[soma]'")
     POSTPROCESS = False
+sh(f"{sys.executable} -m pip install -q 'torchao>=0.16.0' || {sys.executable} -m pip uninstall -y torchao")
 sh("kimodo_gen --help | head -60")
 
 SKILLS = {
