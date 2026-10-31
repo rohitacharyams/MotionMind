@@ -10,6 +10,12 @@ import sys
 import time
 
 os.environ["TEXT_ENCODER_DEVICE"] = "cpu"   # keeps VRAM < ~3 GB on a T4
+try:  # HF token for the gated Llama-3 text encoder, stored as a Kaggle Secret named HF_TOKEN
+    from kaggle_secrets import UserSecretsClient
+    os.environ["HF_TOKEN"] = UserSecretsClient().get_secret("HF_TOKEN")
+    print("HF_TOKEN secret loaded", flush=True)
+except Exception as e:  # never print the value
+    print(f"HF_TOKEN secret not available: {type(e).__name__}", flush=True)
 
 
 def sh(cmd):
@@ -20,7 +26,15 @@ def sh(cmd):
 t0 = time.time()
 sh("nvidia-smi --query-gpu=name,memory.total --format=csv")
 sh("git clone --depth 1 https://github.com/nv-tlabs/kimodo.git /kaggle/temp/kimodo")
-sh(f"{sys.executable} -m pip install -q -e /kaggle/temp/kimodo")
+sh("cmake --version | head -1; g++ --version | head -1; python3 --version")
+POSTPROCESS = True
+r = subprocess.run(f"{sys.executable} -m pip install -v '/kaggle/temp/kimodo[soma]' 2>&1 | tail -80",
+                   shell=True)
+if subprocess.run(f"{sys.executable} -c 'import motion_correction, kimodo'", shell=True).returncode:
+    print("== full build failed; retrying without the C++ MotionCorrection extension ==", flush=True)
+    os.environ["SKIP_MOTION_CORRECTION_IN_SETUP"] = "1"
+    sh(f"{sys.executable} -m pip install -q '/kaggle/temp/kimodo[soma]'")
+    POSTPROCESS = False
 sh("kimodo_gen --help | head -60")
 
 SKILLS = {
@@ -34,10 +48,11 @@ os.makedirs(out, exist_ok=True)
 status = {}
 for name, prompt in SKILLS.items():
     try:
-        sh(f'kimodo_gen "{prompt}" --duration 4 --num_samples 1 --seed 0 --output {out}/{name}')
+        sh(f'kimodo_gen "{prompt}" --duration 4 --num_samples 1 --seed 0 --output {out}/{name}'
+           + ("" if POSTPROCESS else " --no-postprocess"))
         status[name] = "ok"
     except subprocess.CalledProcessError as e:
         status[name] = f"failed: {e.returncode}"
-json.dump({"status": status, "seconds": round(time.time() - t0, 1)},
+json.dump({"status": status, "postprocess": POSTPROCESS, "seconds": round(time.time() - t0, 1)},
           open("/kaggle/working/run_status.json", "w"), indent=1)
 print(json.dumps(status, indent=1))
