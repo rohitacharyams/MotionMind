@@ -39,14 +39,23 @@ def dtw(a: np.ndarray, b: np.ndarray) -> tuple[float, list[tuple[int, int]]]:
 
 def compare(learner: np.ndarray, expert: np.ndarray, joint_names: list[str],
             phases: list[tuple[int, int]] | None = None, fps: float = 30.0,
-            top_k: int = 3, tol: float = 0.08) -> dict:
+            top_k: int = 3, tol: float = 0.08, normalize: bool = True,
+            align_learner: np.ndarray | None = None, align_expert: np.ndarray | None = None) -> dict:
     """Align learner to expert and report the largest joint deviations.
 
     Deviations are in body-size-normalised units; ``tol`` ignores small ones.
     ``phases`` are expert-frame ranges (e.g. from phases.segment).
     """
-    L, E = normalise(learner), normalise(expert)
-    score, path = dtw(L, E)
+    if normalize:
+        L, E = normalise(learner), normalise(expert)
+    else:  # caller already aligned both, e.g. in metres; errors keep those units
+        L, E = np.asarray(learner, float), np.asarray(expert, float)
+    if align_learner is not None and align_expert is not None:
+        # time-align on different features than the ones errors are measured on, so DTW
+        # cannot hide a positional error (e.g. a shallow squat) by re-pairing frames
+        score, path = dtw(np.asarray(align_learner, float), np.asarray(align_expert, float))
+    else:
+        score, path = dtw(L, E)
     li = np.array([p[0] for p in path])
     ei = np.array([p[1] for p in path])
     diff = L[li] - E[ei]                                 # (P, J, 3)
@@ -71,6 +80,8 @@ def compare(learner: np.ndarray, expert: np.ndarray, joint_names: list[str],
                 "expert_time_s": round(float(ei[worst]) / fps, 3),
                 "axis": "xyz"[axis],
                 "direction": "+" if d[axis] > 0 else "-",
+                "offset": [round(float(v), 4) for v in d],
+                "learner_frame": int(li[worst]),
             })
     issues.sort(key=lambda x: -x["error"])
     return {"similarity": round(float(np.exp(-score)), 4), "dtw_cost": score, "issues": issues}
