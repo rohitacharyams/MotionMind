@@ -1,0 +1,19 @@
+{
+    "competition_sources":  [
+
+                            ],
+    "id":  "rohitacharya1110/motionmind-render",
+    "enable_gpu":  true,
+    "kernel_type":  "script",
+    "kernel_sources":  [
+
+                       ],
+    "dataset_sources":  [
+                            "rohitacharya1110/motionmind-motions"
+                        ],
+    "is_private":  true,
+    "enable_internet":  true,
+    "language":  "python",
+    "title":  "motionmind-render",
+    "code_file":  "run.py"
+}
