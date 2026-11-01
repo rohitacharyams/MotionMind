@@ -60,7 +60,6 @@ for i in range(120):                     # up to 20 min for download + load
 else:
     raise SystemExit("text encoder server not ready after 20 min")
 
-enc.terminate()
 SKILLS = {
     "squat": "a person performs a slow bodyweight squat and stands back up",
     "golf_swing": "a person swings a golf club with a full backswing and follow through",
@@ -80,3 +79,4 @@ for name, prompt in SKILLS.items():
 json.dump({"status": status, "postprocess": POSTPROCESS, "seconds": round(time.time() - t0, 1)},
           open("/kaggle/working/run_status.json", "w"), indent=1)
 print(json.dumps(status, indent=1))
+enc.terminate()
