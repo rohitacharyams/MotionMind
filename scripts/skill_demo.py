@@ -100,6 +100,41 @@ def sentence(issue: dict) -> str:
     return f"{j} {max(dx, dz):.0f} cm off {side} at {t:.1f}s of the expert move"
 
 
+def progress(b: np.ndarray) -> np.ndarray:
+    """Time-alignment features: normalised hip height + root-centred posture."""
+    hy = b[:, 0, 1]
+    p = (hy.max() - hy) / max(np.ptp(hy), 1e-6)
+    rc = b - b[:, :1]
+    return np.concatenate([np.repeat(p[:, None, None], 3, 2) * 2.0, rc], 1)
+
+
+def resample(body: np.ndarray, src_fps: float, dst_fps: float) -> np.ndarray:
+    if abs(src_fps - dst_fps) <= 1:
+        return body
+    T = len(body)
+    t = np.arange(0, T - 1, src_fps / dst_fps)
+    return np.stack([np.stack([np.interp(t, np.arange(T), body[:, j, k]) for k in range(3)], -1)
+                     for j in range(body.shape[1])], 1)
+
+
+def coach(expert_raw: np.ndarray, learner_raw: np.ndarray, fps: float, tol_cm: float = 5.0):
+    """Both (T,14,3) y-up at the same fps. Returns (report, aligned learner, aligned expert)."""
+    E = align(expert_raw, height(expert_raw))
+    facing = E[0, sk.BODY.index("l_hip")] - E[0, sk.BODY.index("r_hip")]
+    L = align(learner_raw, height(expert_raw), facing)
+    segs = phases.segment(E, fps)
+    r = feedback.compare(L, E, sk.BODY, phases=segs, fps=fps, top_k=2,
+                         tol=tol_cm / 100, normalize=False,
+                         align_learner=progress(L), align_expert=progress(E))
+    seen, tips = set(), []
+    for iss in r["issues"]:
+        key = (iss["joint"], iss["axis"])
+        if key not in seen:
+            seen.add(key)
+            tips.append(sentence(iss))
+    return {"similarity": r["similarity"], "phases": segs, "tips": tips[:5], "issues": r["issues"]}, L, E
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--expert", required=True)
@@ -116,33 +151,11 @@ def main() -> None:
         learner_raw, lfps = synthetic_learner(expert_raw), em.fps
     else:
         learner_raw, lfps = video_to_body(Path(a.video))
-        if abs(lfps - em.fps) > 1:                        # resample learner to expert fps
-            T = len(learner_raw)
-            t = np.arange(0, T - 1, lfps / em.fps)
-            learner_raw = np.stack([np.stack([np.interp(t, np.arange(T), learner_raw[:, j, k])
-                                              for k in range(3)], -1) for j in range(14)], 1)
-    E = align(expert_raw, height(expert_raw))
-    facing = E[0, sk.BODY.index("l_hip")] - E[0, sk.BODY.index("r_hip")]
-    L = align(learner_raw, height(expert_raw), facing)
-
-    segs = phases.segment(E, em.fps)
-    # time-align on progress through the move (normalised hip height + root-centred posture)
-    def progress(b):
-        hy = b[:, 0, 1]
-        p = (hy.max() - hy) / max(np.ptp(hy), 1e-6)
-        rc = b - b[:, :1]
-        return np.concatenate([np.repeat(p[:, None, None], 3, 2) * 2.0, rc], 1)
-    r = feedback.compare(L, E, sk.BODY, phases=segs, fps=em.fps, top_k=2,
-                         tol=a.tol_cm / 100, normalize=False,
-                         align_learner=progress(L), align_expert=progress(E))
-    seen, tips = set(), []
-    for iss in r["issues"]:
-        key = (iss["joint"], iss["axis"])
-        if key not in seen:
-            seen.add(key)
-            tips.append(sentence(iss))
-    report = {"expert": a.expert, "learner": "synthetic" if a.synthetic else a.video,
-              "similarity": r["similarity"], "phases": segs, "tips": tips[:5], "issues": r["issues"]}
+        learner_raw = resample(learner_raw, lfps, em.fps)
+    rep, L, E = coach(expert_raw, learner_raw, em.fps, a.tol_cm)
+    r = {"issues": rep["issues"]}
+    tips = rep["tips"]
+    report = {"expert": a.expert, "learner": "synthetic" if a.synthetic else a.video, **rep}
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "feedback.json").write_text(json.dumps(report, indent=1, default=int))

@@ -91,3 +91,45 @@ def test_kimodo_loader(tmp_path):
 def test_physics_validator_still_passes_rest_pose():
     rep = validate_motion(np.zeros((60, 24, 3)), np.zeros((60, 3)), fps=30)
     assert rep.passed
+
+
+def test_quaternion_round_trip():
+    from scipy.spatial.transform import Rotation
+    from src.skill.retarget_vrm import mat_to_quat
+    m = Rotation.random(40, random_state=0).as_matrix()
+    q = mat_to_quat(m[:, None])[:, 0]
+    assert np.allclose(Rotation.from_quat(q).as_matrix(), m, atol=1e-9)
+
+
+def _tpose_body(T=3):
+    from src.skill import skeletons as sk
+    pos = {"mid_hip": (0, 1, 0), "l_hip": (.1, 1, 0), "r_hip": (-.1, 1, 0), "l_knee": (.1, .55, 0),
+           "r_knee": (-.1, .55, 0), "l_ankle": (.1, .1, 0), "r_ankle": (-.1, .1, 0),
+           "l_shoulder": (.2, 1.5, 0), "r_shoulder": (-.2, 1.5, 0), "l_elbow": (.5, 1.5, 0),
+           "r_elbow": (-.5, 1.5, 0), "l_wrist": (.8, 1.5, 0), "r_wrist": (-.8, 1.5, 0), "nose": (0, 1.7, .1)}
+    b = np.zeros((T, 14, 3))
+    for n, v in pos.items():
+        b[:, sk.BODY.index(n)] = v
+    return b
+
+
+def test_body_tpose_retargets_to_identity_and_arm_raise_rotates():
+    from scipy.spatial.transform import Rotation
+    from src.skill import skeletons as sk
+    from src.skill.retarget_vrm import body_to_vrm
+    b = _tpose_body()
+    v = body_to_vrm(b, 30)
+    for q in v["global"].values():
+        assert np.allclose(q[0], [0, 0, 0, 1], atol=1e-6)
+    b[:, sk.BODY.index("l_elbow")] = (.2, 1.8, 0)          # left upper arm straight up
+    b[:, sk.BODY.index("l_wrist")] = (.2, 2.1, 0)
+    q = v = body_to_vrm(b, 30)["global"]["leftUpperArm"][0]
+    assert np.allclose(Rotation.from_quat(q).apply([1, 0, 0]), [0, 1, 0], atol=1e-6)
+
+
+def test_mediapipe_grounding_restores_squat_depth():
+    from src.skill import skeletons as sk
+    w = np.zeros((2, 33, 3))
+    w[:, [27, 28], 1] = [[0.9, 0.9], [0.5, 0.5]]           # y-down: ankles 0.9 m below hips, then 0.5 m (squat)
+    b = sk.mediapipe_to_body(w)
+    assert b[0, 0, 1] == pytest.approx(0.9) and b[1, 0, 1] == pytest.approx(0.5)

@@ -58,11 +58,19 @@ def soma77_to_body(j: np.ndarray) -> np.ndarray:
     return np.stack(cols, 1)
 
 
-def mediapipe_to_body(world: np.ndarray) -> np.ndarray:
-    """(T,33,3) MediaPipe world landmarks (y-down) -> (T,14,3) y-up."""
+def mediapipe_to_body(world: np.ndarray, ground: bool = True) -> np.ndarray:
+    """(T,33,3) MediaPipe world landmarks (y-down) -> (T,14,3) y-up.
+
+    MediaPipe world landmarks are hip-centred every frame, so vertical body motion
+    (squatting, lunging) is lost. With ``ground`` we restore it by assuming the lower
+    foot stays on the floor (true for most exercises; wrong mid-jump).
+    """
     w = np.asarray(world, float) * np.array([1, -1, -1])
     cols = [w[:, [23, 24]].mean(1)] + [w[:, _MP_MAP[n]] for n in BODY[1:]]
-    return np.stack(cols, 1)
+    b = np.stack(cols, 1)
+    if ground:
+        b[..., 1] -= b[:, [BODY.index("l_ankle"), BODY.index("r_ankle")], 1].min(1)[:, None]
+    return b
 
 
 def bones77() -> list[tuple[int, int]]:

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f14">
+<link rel="manifest" href="manifest.json">
+<title>MotionMind - learn any move</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<header id="top">
+  <div class="brand">Motion<b>Mind</b></div>
+  <div id="avatars" class="avatars" aria-label="Choose your coach"></div>
+</header>
+
+<div id="status" class="status">Loading coach...</div>
+
+<video id="cam" playsinline muted></video>
+<canvas id="camOverlay"></canvas>
+<div id="countdown" class="countdown"></div>
+
+<section id="sheet">
+  <div class="row motionsRow" id="motions"></div>
+  <div class="row controls">
+    <button id="playBtn" title="Play / pause">Pause</button>
+    <button id="speedBtn" title="Speed">1x</button>
+    <button id="mirrorBtn" title="Mirror">Mirror</button>
+    <button id="practiceBtn" class="primary" title="Practice with camera">Practice</button>
+    <label class="btn" title="Upload a video">Upload
+      <input id="uploadInput" type="file" accept="video/*" hidden>
+    </label>
+  </div>
+  <div class="uploadMode">
+    <label><input type="radio" name="umode" value="learn" checked> Upload teaches the coach</label>
+    <label><input type="radio" name="umode" value="check"> Upload checks my form</label>
+  </div>
+  <ol id="steps" class="steps"></ol>
+  <div id="feedback" class="feedback" hidden></div>
+</section>
+
+<button id="chatFab" class="fab" aria-label="Open coach chat">Coach</button>
+<section id="chat" class="chat collapsed" aria-live="polite">
+  <header>
+    <span>Coach</span>
+    <span>
+      <label class="small"><input type="checkbox" id="speakToggle" checked> Voice</label>
+      <button id="chatClose" aria-label="Minimise">-</button>
+    </span>
+  </header>
+  <div id="log" class="log"></div>
+  <form id="chatForm">
+    <button type="button" id="micBtn" title="Talk">Mic</button>
+    <input id="chatInput" autocomplete="off" placeholder="Teach me a squat... / slower / step 2">
+    <button type="submit">Send</button>
+  </form>
+</section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -77,3 +77,5 @@ data/gpu_runs/
 data/demo/
 data/models/
 data/kaggle_dataset_motions/
+data/avatars/
+data/app/
