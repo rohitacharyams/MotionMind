@@ -71,3 +71,8 @@ blend_exports/
 Thumbs.db
 desktop.ini
 *.log
+
+# generated outputs
+data/gpu_runs/
+data/demo/
+data/models/
