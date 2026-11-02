@@ -38,11 +38,17 @@ VIDEO_EXT = {".mp4", ".mov", ".webm", ".m4v", ".avi"}
 SAFE_ID = re.compile(r"^[a-z0-9_\-]{1,64}$")
 
 AVATAR_INFO = {
-    "AvatarSample_A": ("Ava", "VRoid sample model (pixiv) - check VRoid terms before shipping"),
-    "AvatarSample_B": ("Bea", "VRoid sample model (pixiv) - check VRoid terms before shipping"),
+    "masc_vroid": ("Jin", "VRoid model by jin: commercial use allowed, everyone may use"),
+    "fem_vroid": ("Mia", "VRoid model by jin: commercial use allowed, everyone may use"),
+    "mymodel1": ("Rohit 1", "Your own model (author: rohit), private use"),
+    "mymodel2": ("Rohit 2", "Your own model (author: rohit), private use"),
+    "Theobro": ("Theo", "Personal non-profit only (VRM Public License 1.0)"),
+    "AvatarSample_A": ("Ava", "VRoid sample model (pixiv): no redistribution"),
+    "AvatarSample_B": ("Bea", "VRoid sample model (pixiv): no redistribution"),
     "Seed-san": ("Seed", "VRM Public License 1.0, VirtualCast, Inc."),
     "VRM1_Constraint_Twist_Sample": ("Twist", "VRM Public License 1.0, (c) 2022 pixiv Inc."),
 }
+AVATAR_ORDER = list(AVATAR_INFO)
 TITLES = {"squat": "Bodyweight squat", "jab": "Boxing jab", "golf_swing": "Golf swing",
           "shoulder_rehab": "Shoulder raise (rehab)"}
 ALIASES = {"squat": ["squat", "squats", "legs", "glutes"], "jab": ["jab", "punch", "boxing", "box"],
@@ -93,7 +99,9 @@ def _motion(mid: str) -> dict:
 @app.get("/api/avatars")
 def avatars():
     out = []
-    for f in sorted(AVATAR_DIR.glob("*.vrm")):
+    files = sorted(AVATAR_DIR.glob("*.vrm"),
+                   key=lambda f: AVATAR_ORDER.index(f.stem) if f.stem in AVATAR_ORDER else 99)
+    for f in files:
         name, lic = AVATAR_INFO.get(f.stem, (f.stem, "unknown - check license"))
         out.append({"id": f.stem, "name": name, "license": lic, "url": f"/avatars/{f.name}"})
     return out

@@ -79,3 +79,4 @@ data/models/
 data/kaggle_dataset_motions/
 data/avatars/
 data/app/
+scripts/gpu/kaggle_library_build/
