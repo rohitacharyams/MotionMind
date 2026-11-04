@@ -76,16 +76,25 @@ def kimodo_to_vrm(npz_path: str, fps: float = 30.0) -> dict:
     with np.load(npz_path, allow_pickle=False) as z:
         G = np.asarray(z["global_rot_mats"], float)
         P = np.asarray(z["posed_joints"], float)
+        FC = np.asarray(z["foot_contacts"]) > 0.5 if "foot_contacts" in z else None
     if G.ndim == 5:
         G, P = G[0], P[0]
+    if FC is not None and FC.ndim == 3:
+        FC = FC[0]
     idx = {n: i for i, n in enumerate(sk.SOMA77_NAMES)}
+    feet = [idx[n] for n in ("LeftFoot", "LeftToeBase", "LeftToeEnd", "RightFoot", "RightToeBase", "RightToeEnd")]
+    floor = float(np.percentile(P[:, feet, 1].min(1), 5))   # from the feet: generated hands can dip below the floor
     hips = P[:, idx["Hips"]].copy()
-    floor = P[:, :, 1].min()
     hips[:, 1] -= floor
     hips[:, [0, 2]] -= hips[0, [0, 2]]
+    other = [i for i in range(P.shape[1]) if i not in feet]
+    body_down = (P[:, other, 1].min(1) - floor) < 0.06          # hands/knees/hips on the floor (push-up, cartwheel)
+    feet_down = FC.any(1) if FC is not None else (P[:, feet, 1].min(1) - floor) < 0.04
+    feet_down |= (P[:, feet, 1].min(1) - floor) < 0.025          # contact labels can miss a planted foot
+    ground = body_down | feet_down
     return {"fps": fps, "frames": int(len(G)), "bones": list(SOMA_TO_VRM),
             "global": {b: np.round(mat_to_quat(G[:, idx[s]]), 5).tolist() for b, s in SOMA_TO_VRM.items()},
-            "hips": np.round(hips, 4).tolist(),
+            "hips": np.round(hips, 4).tolist(), "ground": ground.astype(int).tolist(),
             "hips_rest_height": round(soma_rest_hip_height(P, G), 4)}
 
 
@@ -154,7 +163,8 @@ def body_to_vrm(body: np.ndarray, fps: float) -> dict:
     hips[:, 1] -= np.percentile(B[:, [sk.BODY.index("l_ankle"), sk.BODY.index("r_ankle")], 1], 2)
     hips[:, [0, 2]] -= hips[0, [0, 2]]
     leg = np.linalg.norm(J["l_hip"] - J["l_knee"], axis=-1) + np.linalg.norm(J["l_knee"] - J["l_ankle"], axis=-1)
+    lowest = B[..., 1].min(1) - np.percentile(B[:, [sk.BODY.index("l_ankle"), sk.BODY.index("r_ankle")], 1], 2)
     return {"fps": fps, "frames": int(len(B)), "bones": list(out),
             "global": {k: np.round(mat_to_quat(v), 5).tolist() for k, v in out.items()},
-            "hips": np.round(hips, 4).tolist(),
+            "hips": np.round(hips, 4).tolist(), "ground": (lowest < 0.08).astype(int).tolist(),
             "hips_rest_height": round(float(np.median(leg)) + 0.06, 4)}

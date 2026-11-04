@@ -59,6 +59,14 @@ app = FastAPI(title="MotionMind")
 _cache: dict[str, dict] = {}
 
 
+@app.middleware("http")
+async def _revalidate(request, call_next):
+    resp = await call_next(request)
+    if not request.url.path.startswith(("/api/", "/avatars/")):
+        resp.headers["Cache-Control"] = "no-cache"      # always revalidate app code so updates reach users
+    return resp
+
+
 # ---------------- library ----------------
 
 def _library() -> dict[str, dict]:
@@ -211,15 +219,44 @@ class GenRequest(BaseModel):
 
 def _queue(prompt: str) -> int:
     q = json.loads(QUEUE.read_text()) if QUEUE.exists() else []
+    if any(x["prompt"].lower() == prompt.lower() and x["status"] == "queued" for x in q):
+        return len([x for x in q if x["status"] == "queued"])
     q.append({"prompt": prompt, "time": time.time(), "status": "queued"})
     QUEUE.write_text(json.dumps(q, indent=1))
     return len([x for x in q if x["status"] == "queued"])
 
 
+# GPU budget: 1 GPU-hour per week. Measured on a free T4: 45 motions in ~1215 s incl. ~5 min
+# start-up, i.e. ~20 s per motion + ~6 min fixed per batch run.
+WEEKLY_GPU_S = float(os.environ.get("MM_WEEKLY_GPU_SECONDS", 3600))
+SECONDS_PER_MOTION, BATCH_OVERHEAD_S = 20.0, 360.0
+
+
+def budget() -> dict:
+    q = json.loads(QUEUE.read_text()) if QUEUE.exists() else []
+    week = time.time() - 7 * 86400
+    used = sum(x.get("gpu_s", 0) for x in q if x.get("done_time", 0) > week)
+    queued = [x for x in q if x["status"] == "queued"]
+    need = (BATCH_OVERHEAD_S + SECONDS_PER_MOTION * len(queued)) if queued else 0
+    left = max(0.0, WEEKLY_GPU_S - used)
+    return {"weekly_s": WEEKLY_GPU_S, "used_s": round(used), "left_s": round(left), "queued": len(queued),
+            "next_batch_s": round(need), "fits": need <= left,
+            "max_new_moves_this_week": max(0, int((left - BATCH_OVERHEAD_S) // SECONDS_PER_MOTION))}
+
+
+@app.get("/api/budget")
+def get_budget():
+    return budget()
+
+
 @app.post("/api/generate")
 def generate(req: GenRequest):
+    b = budget()
+    if b["queued"] >= b["max_new_moves_this_week"]:
+        raise HTTPException(429, "This week's GPU budget is used up - new moves resume next week. "
+                                 "Try a move from the library or upload a video.")
     n = _queue(req.prompt.strip())
-    return {"queued": True, "position": n,
+    return {"queued": True, "position": n, "budget": budget(),
             "message": "Queued for the GPU motion generator. New motions are produced in batches."}
 
 
@@ -254,6 +291,12 @@ def _has(t: str, *words: str) -> bool:
 def _rule_brain(msg: str, cur: str | None, fb: dict | None) -> dict:
     t = msg.lower()
     acts: list[dict] = []
+    parts = [p for p in re.split(r"\bthen\b|,|\band after that\b|\bfollowed by\b", t) if p.strip()]
+    if len(parts) >= 2:
+        ids = [m for m in (_find_motion(p) for p in parts) if m]
+        if len(ids) >= 2:
+            names = ", then ".join(_motion(i)["title"] for i in ids)
+            return {"reply": f"Here's the sequence: {names}.", "actions": [{"type": "sequence", "ids": ids}]}
     m = re.search(r"\bstep\s*(\d+)", t)
     if m and cur:
         n = int(m.group(1))
@@ -281,6 +324,9 @@ def _rule_brain(msg: str, cur: str | None, fb: dict | None) -> dict:
                      r"break|down|steps|explain|step|by)\b", " ", t)
     asked_new = not found and _has(t, "teach", "show", "how do", "learn") and len(generic.split()) >= 1
     if asked_new:
+        if budget()["max_new_moves_this_week"] <= budget()["queued"]:
+            return {"reply": "I don't know that move yet and this week's generation budget is used up. "
+                              "Upload a video of it and I'll learn it right now.", "actions": []}
         n = _queue(msg.strip())
         return {"reply": f"I don't know that move yet, so I've queued it for my motion generator "
                          f"(position {n}). If you have a video of it, upload it and I'll learn it right now.",
@@ -316,7 +362,8 @@ def _llm_brain(msg: str, cur: str | None, fb: dict | None, history: list[dict]) 
               "Return JSON {\"reply\": str, \"actions\": [ ... ]} where actions are any of "
               "{\"type\":\"select\",\"motion_id\":id} {\"type\":\"play\"} {\"type\":\"pause\"} "
               "{\"type\":\"speed\",\"value\":0.25-1.5} {\"type\":\"step\",\"index\":n|\"next\"} {\"type\":\"mirror\"} "
-              "{\"type\":\"practice\"} {\"type\":\"generate\",\"prompt\":str} (only if the move is not in the library). "
+              "{\"type\":\"practice\"} {\"type\":\"sequence\",\"ids\":[id,...]} "
+              "{\"type\":\"generate\",\"prompt\":str} (only if the move is not in the library). "
               f"CONTEXT: {json.dumps(ctx)}")
     msgs = [{"role": "system", "content": system}]
     msgs += [{"role": h.get("role", "user"), "content": str(h.get("content", ""))[:500]}
@@ -332,7 +379,10 @@ def _llm_brain(msg: str, cur: str | None, fb: dict | None, history: list[dict]) 
     except Exception:
         return None
     acts = [a for a in out.get("actions", []) if isinstance(a, dict) and a.get("type") in
-            {"select", "play", "pause", "speed", "step", "mirror", "practice", "generate"}]
+            {"select", "play", "pause", "speed", "step", "mirror", "practice", "generate", "sequence"}]
+    for a in acts:
+        if a["type"] == "sequence" and not all(i in lib for i in a.get("ids", [])):
+            return None
     for a in acts:
         if a["type"] == "select" and a.get("motion_id") not in lib:
             return None

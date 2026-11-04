@@ -102,6 +102,17 @@ async function loadAvatar(a) {
 
 // ---------------- motion playback ----------------
 let motion = null, t = 0, speed = 1, playing = true, mirror = false, loop = null;
+let playlist = [], blend = 0, prevPose = {}, prevHips = null;
+let groundOff = 0, jumpCut = true;
+const CONTACT_Y = 0.035;   // joint centres sit ~3-4 cm above the surface they touch
+const tmpV = new THREE.Vector3();
+function snapshotPose() {
+  prevPose = {}; prevHips = null;
+  if (!vrm) return;
+  for (const b of ORDER) { const n = vrm.humanoid.getNormalizedBoneNode(b); if (n) prevPose[b] = n.quaternion.clone(); }
+  prevHips = vrm.humanoid.getNormalizedBoneNode('hips').position.clone();
+  blend = 1;
+}
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), tmp = new THREE.Quaternion();
 
 function frameGlobal(bone, f0, f1, a) {
@@ -128,7 +139,10 @@ function applyPose(time) {
     const src = mirror ? mirrorName(bone) : bone;
     const g = frameGlobal(src, f0, f1, a);
     eff[bone] = g || parentG.clone();
-    if (node) node.quaternion.copy(tmp.copy(parentG).invert().multiply(eff[bone]));
+    if (node) {
+      node.quaternion.copy(tmp.copy(parentG).invert().multiply(eff[bone]));
+      if (blend > 0 && prevPose[bone]) node.quaternion.slerp(prevPose[bone], blend);   // smooth hand-off between moves
+    }
   }
   const h0 = v.hips[f0], h1 = v.hips[f1];
   const s = avatarHipsY / v.hips_rest_height;
@@ -138,13 +152,30 @@ function applyPose(time) {
   if (mirror) x = -x;
   const hips = vrm.humanoid.getNormalizedBoneNode('hips');
   hips.position.set(hipsRest.x + x, hipsRest.y + (y - avatarHipsY), hipsRest.z + z);
+  if (blend > 0 && prevHips) hips.position.lerp(prevHips, blend);
+  // ground contact: avatar proportions differ from the source body, so on frames where the source
+  // touches the floor, put the lowest hand/foot/knee exactly on it; otherwise (jumps) only prevent sinking.
+  vrm.scene.updateMatrixWorld(true);
+  let low = Infinity;
+  for (const b of ['leftHand', 'rightHand', 'leftFoot', 'rightFoot', 'leftToes', 'rightToes', 'leftLowerLeg', 'rightLowerLeg', 'head']) {
+    const n = vrm.humanoid.getNormalizedBoneNode(b);
+    if (n) low = Math.min(low, n.getWorldPosition(tmpV).y);
+  }
+  const grounded = v.ground ? v.ground[f0] : 1;
+  const want = grounded ? CONTACT_Y - low : Math.max(0, CONTACT_Y - low);
+  groundOff += (want - groundOff) * (blend > 0 || jumpCut ? 1 : 0.35);
+  jumpCut = false;
+  hips.position.y += groundOff;
   const step = motion.steps.findIndex((s) => time >= s.start_s && time < s.end_s);
   document.querySelectorAll('#steps li').forEach((li, i) => li.classList.toggle('active', i === step));
 }
 
-async function selectMotion(id, autoplay = true) {
+async function selectMotion(id, autoplay = true, keepPlaylist = false) {
   setStatus('Loading move...');
-  motion = await api(`/api/motion/${encodeURIComponent(id)}`);
+  if (!keepPlaylist) playlist = [];
+  const next = await api(`/api/motion/${encodeURIComponent(id)}`);
+  if (motion) snapshotPose();
+  motion = next;
   t = 0; loop = null; playing = autoplay;
   $('playBtn').textContent = playing ? 'Pause' : 'Play';
   document.querySelectorAll('#motions button').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
@@ -169,6 +200,23 @@ function drillStep(i) {
 }
 
 const clock = new THREE.Clock();
+// ---------------- alive layer: blink, eye contact, breathing, talking mouth ----------------
+let blinkIn = 2 + Math.random() * 3, blinkT = -1, life = 0, talking = false;
+function alive(dt) {
+  life += dt;
+  const em = vrm.expressionManager;
+  blinkIn -= dt;
+  if (blinkIn <= 0) { blinkT = 0; blinkIn = 2 + Math.random() * 4; }
+  if (blinkT >= 0) { blinkT += dt; em?.setValue('blink', Math.sin(Math.min(blinkT / 0.15, 1) * Math.PI)); if (blinkT > 0.15) blinkT = -1; }
+  em?.setValue('aa', talking ? 0.25 + 0.45 * Math.abs(Math.sin(life * 13) * Math.sin(life * 7.3)) : 0);
+  if (vrm.lookAt) vrm.lookAt.target = camera;
+  if (!playing) {   // breathing + weight shift so a paused coach never looks frozen
+    const chest = vrm.humanoid.getNormalizedBoneNode('chest') || vrm.humanoid.getNormalizedBoneNode('spine');
+    chest?.rotateX(Math.sin(life * 1.6) * 0.012);
+    const hips = vrm.humanoid.getNormalizedBoneNode('hips');
+    if (hips) hips.position.x += Math.sin(life * 0.5) * 0.01;
+  }
+}
 function follow(k) {
   if (!vrm) return;
   vrm.scene.updateMatrixWorld(true);
@@ -176,14 +224,16 @@ function follow(k) {
   const dx = (hp.x - controls.target.x) * k, dz = (hp.z - controls.target.z) * k;
   controls.target.x += dx; controls.target.z += dz; camera.position.x += dx; camera.position.z += dz;
 }
-renderer.setAnimationLoop(() => {
-  const dt = clock.getDelta();
+function frame(dt) {
   if (motion && playing) {
     t += dt * speed;
     const end = loop ? loop.end_s : motion.duration_s, start = loop ? loop.start_s : 0;
-    if (t >= end) t = start + ((t - start) % Math.max(end - start, 0.1));
+    if (!loop && t >= end && playlist.length) { const nx = playlist.shift(); t = end; playing = false; selectMotion(nx, true, true); }
+    else if (t >= end) t = start + ((t - start) % Math.max(end - start, 0.1));
   }
+  blend = Math.max(0, blend - dt / 0.4);
   applyPose(t);
+  if (vrm) alive(dt);
   if (vrm) {
     vrm.update(dt);
     // follow travelling moves (walk, cartwheel, moonwalk): keep the avatar centred
@@ -191,7 +241,8 @@ renderer.setAnimationLoop(() => {
   }
   controls.update();
   renderer.render(scene, camera);
-});
+}
+renderer.setAnimationLoop(() => frame(clock.getDelta()));
 
 // ---------------- UI ----------------
 let statusTimer;
@@ -329,12 +380,15 @@ function say(text, log = true) {
   if (log) addMsg(text, 'bot');
   if ($('speakToggle').checked && 'speechSynthesis' in window) {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text); u.rate = 1.03; speechSynthesis.speak(u);
+    const u = new SpeechSynthesisUtterance(text); u.rate = 1.03;
+    u.onstart = () => (talking = true); u.onend = u.onerror = () => (talking = false);
+    speechSynthesis.speak(u);
   }
 }
 async function runActions(actions) {
   for (const a of actions) {
     if (a.type === 'select') await selectMotion(a.motion_id);
+    else if (a.type === 'sequence' && a.ids?.length) { await selectMotion(a.ids[0]); playlist = a.ids.slice(1); }
     else if (a.type === 'play') { playing = true; loop = null; $('playBtn').textContent = 'Pause'; }
     else if (a.type === 'pause') { playing = false; $('playBtn').textContent = 'Play'; }
     else if (a.type === 'speed') setSpeed(Math.max(0.25, Math.min(1.5, Number(a.value) || 1)));
@@ -369,8 +423,12 @@ $('micBtn').onclick = () => {
 };
 
 // ---------------- boot ----------------
-window.mm = { seek: (s) => { t = s; playing = false; applyPose(t); follow(1); }, play: () => { playing = true; },
-  select: (id) => selectMotion(id), state: () => ({ t, speed, mirror, motion: motion?.id, avatar: avatarId }) };
+window.mm = { tick: (s, n = 1) => { for (let i = 0; i < n; i++) frame(s); }, seek: (s) => { t = s; playing = false; blend = 0; jumpCut = true; applyPose(t); follow(1); }, play: () => { playing = true; },
+  lowest: () => { vrm.scene.updateMatrixWorld(true); let l = Infinity;
+    vrm.scene.traverse((o) => { if (o.isBone) l = Math.min(l, o.getWorldPosition(tmpV).y); }); return l; },
+  lowestOf: (names) => { vrm.scene.updateMatrixWorld(true); let r = { y: Infinity, b: '' };
+    for (const b of names) { const n = vrm.humanoid.getNormalizedBoneNode(b); if (n) { const y = n.getWorldPosition(tmpV).y; if (y < r.y) r = { y, b }; } } return r; },
+  select: (id) => selectMotion(id), state: () => ({ t, speed, mirror, motion: motion?.id, avatar: avatarId, playlist: [...playlist] }) };
 (async () => {
   try {
     const avs = await api('/api/avatars');
