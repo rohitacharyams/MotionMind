@@ -5,7 +5,7 @@ using UnityEngine;
 /// "motextr_xy" clips keep their forward travel as root motion, which is what stops foot sliding.
 public class RocketboxHumanoid : AssetPostprocessor
 {
-    bool IsRocketbox => assetPath.Contains("/Rocketbox/") && assetPath.EndsWith(".fbx");
+    bool IsRocketbox => (assetPath.Contains("/Rocketbox/") || assetPath.Contains("/MotionMind/Mixamo/")) && assetPath.ToLower().EndsWith(".fbx");
 
     void OnPreprocessModel()
     {
@@ -23,7 +23,7 @@ public class RocketboxHumanoid : AssetPostprocessor
 
     void OnPreprocessAnimation()
     {
-        if (!IsRocketbox || !assetPath.Contains("/Animations/")) return;
+        if (!IsRocketbox || !(assetPath.Contains("/Animations/") || assetPath.Contains("/Mixamo/"))) return;
         var m = (ModelImporter)assetImporter;
         var clips = m.defaultClipAnimations;
         string n = System.IO.Path.GetFileName(assetPath).ToLower();

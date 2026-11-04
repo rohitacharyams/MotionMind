@@ -11,3 +11,6 @@
 # Third-party art is fetched by fetch_assets.ps1 (MIT, Microsoft Rocketbox) - keep the repo small
 /Assets/ThirdParty/Rocketbox/Avatars/
 /Assets/ThirdParty/Rocketbox/Animations/
+
+/Shots/
+*.log
