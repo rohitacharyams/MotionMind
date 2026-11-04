@@ -194,7 +194,7 @@ public class ParkourController : MonoBehaviour
 
     // ---------------- helpers ----------------
     static Vector3 Flat(Vector3 v) { v.y = 0; return v.normalized; }
-    void Teleport(Vector3 p) { cc.enabled = false; transform.position = p; cc.enabled = true; }
+    public void Teleport(Vector3 p) { cc.enabled = false; transform.position = p; cc.enabled = true; vel = Vector3.zero; }
     IEnumerator Path(Vector3 a, Vector3 b, float dur)
     { for (float t = 0; t < 1; t += Time.deltaTime / dur) { Teleport(Vector3.Lerp(a, b, Mathf.SmoothStep(0, 1, t))); yield return null; } Teleport(b); }
     IEnumerator SnapTo(Vector3 p, Quaternion r, float dur)

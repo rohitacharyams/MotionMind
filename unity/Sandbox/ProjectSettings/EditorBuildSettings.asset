@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/MotionMind/Scenes/World.unity
+    guid: 76c9c5d87ca20fc41a322f4aed099c6f
+  - enabled: 1
     path: Assets/MotionMind/Scenes/Palace.unity
     guid: 8ed4a19c3b00fbb49838dd8e091e481b
   m_configObjects: {}
