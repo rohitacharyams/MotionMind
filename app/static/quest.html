@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>Motion Quest - say it, act it, pass it</title>
+<link rel="stylesheet" href="quest.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="fade"></div>
+
+<header class="top">
+  <div class="pill"><span class="lbl">Level</span> <b id="lvl">1</b></div>
+  <div class="hearts" id="hearts" aria-label="Lives"></div>
+  <div class="pill"><span class="lbl">Score</span> <b id="score">0</b></div>
+  <div class="pill gold" title="Cookies: spend on hints and new heroes"><span class="lbl">Cookies</span> <b id="cookies">0</b></div>
+  <button class="icon" id="helpBtn" aria-label="How to play">?</button>
+</header>
+
+<div class="ladder" id="ladder" aria-label="Milestones"></div>
+
+<section class="card" id="obCard">
+  <div class="obTitle" id="obTitle"></div>
+  <div class="obStory" id="obStory"></div>
+  <div class="row small">
+    <span id="timer" class="timer"></span>
+    <span id="rules"></span>
+    <button class="ghost" id="hintBtn">Hint (-1 cookie)</button>
+  </div>
+  <div class="obHint" id="obHint"></div>
+</section>
+
+<div id="caption" class="caption"></div>
+<div id="toast" class="toast"></div>
+<div id="big" class="big"></div>
+
+<form class="cmd" id="cmd" autocomplete="off">
+  <button type="button" class="round" id="micBtn" title="Say it">Mic</button>
+  <input id="cmdIn" maxlength="200" placeholder="Tell your hero what to do...  e.g. jump over it">
+  <button type="submit" class="go">Go</button>
+  <button type="button" class="round act" id="actBtn" title="Act it out on camera">Act</button>
+</form>
+
+<video id="cam" playsinline muted></video>
+<canvas id="camOv"></canvas>
+<div id="countdown" class="countdown"></div>
+
+<div class="panel" id="intro">
+  <div class="sheet">
+    <h1>Motion <b>Quest</b></h1>
+    <p class="lead">Your hero can do <b>any move you describe</b>. Every level blocks the path with a puzzle. Work out what a real person would do - then tell your hero, or show them.</p>
+    <ol class="how">
+      <li><b>Read the obstacle</b> card at the top.</li>
+      <li><b>Type or say</b> what the hero should do: <i>"leap over the crack"</i>, <i>"play him a song"</i>, <i>"lift the crate then jump"</i>.</li>
+      <li>Or press <b>Act</b> and do the move yourself on camera - your hero copies you (double points).</li>
+      <li>Right answer: you pass. Clever alternative answer: <b>Creative bonus</b>. Wrong: you lose a heart.</li>
+    </ol>
+    <p class="small">Levels never end. Every 5th level is a milestone: a chest of cookies, a new hero, and a harder world.</p>
+    <div class="row"><button class="go" id="startBtn">Start</button><a class="ghost" href="/">Coach</a></div>
+  </div>
+</div>
+
+<div class="panel" id="levelDone" hidden>
+  <div class="sheet">
+    <h1 id="ldTitle">Level clear</h1>
+    <ul class="stats" id="ldStats"></ul>
+    <div class="row"><button class="go" id="nextBtn">Next level</button></div>
+  </div>
+</div>
+
+<script type="module" src="quest.js"></script>
+</body>
+</html>

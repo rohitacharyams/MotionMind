@@ -467,4 +467,17 @@ def health():
 from app import game as _game  # noqa: E402
 
 _game.register(app, _library, llm_json)
+
+
+def _similarity(expert_body, learner_body, learner_fps, expert_fps):
+    lb = sd.resample(learner_body, learner_fps, expert_fps)
+    if len(lb) < 10:
+        return 0.0
+    rep, _, _ = sd.coach(expert_body, lb, expert_fps)
+    return rep["similarity"]
+
+
+from app import quest as _quest  # noqa: E402
+
+_quest.register(app, _library, llm_json, _queue, _motion, _similarity)
 app.mount("/", StaticFiles(directory=ROOT / "app" / "static", html=True), name="static")
