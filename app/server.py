@@ -29,7 +29,8 @@ from src.skill import describe, kimodo_io, retarget_vrm as rv, skeletons as sk  
 
 DATA = ROOT / "data"
 AVATAR_DIR = DATA / "avatars"
-MOTION_DIRS = [DATA / "gpu_runs" / "kimodo_skills" / "skills"]
+MOTION_DIRS = [DATA / "gpu_runs" / "kimodo_skills" / "skills", DATA / "gpu_runs" / "library" / "library"]
+LIBRARY_META = ROOT / "scripts" / "gpu" / "kaggle_library" / "library.json"
 UPLOAD_DIR = DATA / "app" / "uploads"
 QUEUE = DATA / "app" / "generation_queue.json"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -61,14 +62,17 @@ _cache: dict[str, dict] = {}
 # ---------------- library ----------------
 
 def _library() -> dict[str, dict]:
+    meta = json.loads(LIBRARY_META.read_text()) if LIBRARY_META.exists() else {}
     lib = {}
     for d in MOTION_DIRS:
         for f in sorted(d.glob("*.npz")) if d.exists() else []:
-            lib[f.stem] = {"id": f.stem, "title": TITLES.get(f.stem, f.stem.replace("_", " ").title()),
+            m = meta.get(f.stem, {})
+            lib[f.stem] = {"id": f.stem, "title": m.get("title") or TITLES.get(f.stem, f.stem.replace("_", " ").title()),
+                           "category": m.get("category", "Fitness"),
                            "source": "AI-generated (Kimodo)", "kind": "kimodo", "path": f}
     for f in sorted(UPLOAD_DIR.glob("*.npz")):
         meta = json.loads(f.with_suffix(".json").read_text()) if f.with_suffix(".json").exists() else {}
-        lib[f.stem] = {"id": f.stem, "title": meta.get("title", "From your video"),
+        lib[f.stem] = {"id": f.stem, "title": meta.get("title", "From your video"), "category": "Your videos",
                        "source": "Your video", "kind": "body", "path": f}
     return lib
 
@@ -234,10 +238,13 @@ def _find_motion(text: str) -> str | None:
     for mid, words in ALIASES.items():
         if mid in lib and any(re.search(rf"\b{re.escape(w)}", t) for w in words):
             return mid
+    best, score = None, 0
     for mid, item in lib.items():
-        if item["title"].lower() in t:
-            return mid
-    return None
+        words = set(re.findall(r"[a-z]+", (item["title"] + " " + mid.replace("_", " ")).lower())) - {"the", "a", "with"}
+        hit = sum(1 for w in words if len(w) > 2 and re.search(rf"\b{w}", t))
+        if hit > score:
+            best, score = mid, hit
+    return best
 
 
 def _has(t: str, *words: str) -> bool:

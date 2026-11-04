@@ -169,6 +169,13 @@ function drillStep(i) {
 }
 
 const clock = new THREE.Clock();
+function follow(k) {
+  if (!vrm) return;
+  vrm.scene.updateMatrixWorld(true);
+  const hp = vrm.humanoid.getNormalizedBoneNode('hips').getWorldPosition(new THREE.Vector3());
+  const dx = (hp.x - controls.target.x) * k, dz = (hp.z - controls.target.z) * k;
+  controls.target.x += dx; controls.target.z += dz; camera.position.x += dx; camera.position.z += dz;
+}
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   if (motion && playing) {
@@ -177,7 +184,11 @@ renderer.setAnimationLoop(() => {
     if (t >= end) t = start + ((t - start) % Math.max(end - start, 0.1));
   }
   applyPose(t);
-  if (vrm) vrm.update(dt);
+  if (vrm) {
+    vrm.update(dt);
+    // follow travelling moves (walk, cartwheel, moonwalk): keep the avatar centred
+    follow(Math.min(1, dt * 4));
+  }
   controls.update();
   renderer.render(scene, camera);
 });
@@ -199,11 +210,21 @@ $('mirrorBtn').onclick = () => { mirror = !mirror; $('mirrorBtn').classList.togg
 async function refreshMotions(selectId) {
   const list = await api('/api/motions');
   const row = $('motions'); row.innerHTML = '';
-  for (const m of list) {
-    const b = document.createElement('button');
-    b.textContent = m.title; b.dataset.id = m.id; b.onclick = () => selectMotion(m.id);
-    row.append(b);
-  }
+  const cats = [...new Set(list.map((m) => m.category || 'Other'))];
+  const sel = document.createElement('select'); sel.id = 'catSel';
+  for (const c of ['All', ...cats]) { const o = document.createElement('option'); o.textContent = c; sel.append(o); }
+  const btns = document.createElement('div'); btns.className = 'motionBtns';
+  const draw = () => {
+    btns.innerHTML = '';
+    for (const m of list.filter((m) => sel.value === 'All' || m.category === sel.value)) {
+      const b = document.createElement('button');
+      b.textContent = m.title; b.dataset.id = m.id; b.onclick = () => selectMotion(m.id);
+      b.classList.toggle('on', m.id === motion?.id);
+      btns.append(b);
+    }
+  };
+  sel.onchange = draw; draw();
+  row.append(sel, btns);
   if (selectId) await selectMotion(selectId);
   return list;
 }
@@ -348,7 +369,7 @@ $('micBtn').onclick = () => {
 };
 
 // ---------------- boot ----------------
-window.mm = { seek: (s) => { t = s; playing = false; }, play: () => { playing = true; },
+window.mm = { seek: (s) => { t = s; playing = false; applyPose(t); follow(1); }, play: () => { playing = true; },
   select: (id) => selectMotion(id), state: () => ({ t, speed, mirror, motion: motion?.id, avatar: avatarId }) };
 (async () => {
   try {
