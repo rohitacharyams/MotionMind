@@ -81,12 +81,12 @@ public static class PalaceBuilder
         // 6 SPIKES corridor
         var cp3 = Torch(new Vector3(-1.5f, y, z - 2));
         for (int i = 0; i < 4; i++) Spikes(new Vector3(0, y, z + 1.2f + i * 1.6f), i * 0.6f);
-        z += 7f; Raised(ref z, 3, y);
+        float zs = z; Raised(ref z, 7f, y); z = zs + 7f; Raised(ref z, 3, y);
         Sign("Spikes come up in rhythm. Wait... then go", new Vector3(0, y + 2.4f, z - 11));
 
         // 7 swinging BLADES
         for (int i = 0; i < 3; i++) Blade(new Vector3(0, y + 4.2f, z + 1.5f + i * 2.2f), i * 1.1f);
-        z += 7.5f; Raised(ref z, 3, y);
+        Raised(ref z, 7.5f, y); Raised(ref z, 3, y);
 
         // 8 CRUMBLING floor over the pit
         var cp4 = Torch(new Vector3(1.5f, y, z - 2));
