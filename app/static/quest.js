@@ -1,4 +1,6 @@
 ﻿import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { Puppet } from './avatar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +40,24 @@ function fitFov() {
 }
 fitFov();
 addEventListener('resize', () => { fitFov(); renderer.setSize(innerWidth, innerHeight); });
+// free 3D camera: drag to orbit, pinch/scroll to zoom; it keeps following the hero
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true; orbit.enablePan = false; orbit.minDistance = 2.5; orbit.maxDistance = 14;
+orbit.maxPolarAngle = Math.PI * 0.49;
+camera.position.set(1.2, 1.9, 4.3);
+// photo-real lighting: a real sky captured as an HDR image (Poly Haven, CC0)
+const pmrem = new THREE.PMREMGenerator(renderer);
+new RGBELoader().load('assets/sky.hdr', (hdr) => {
+  hdr.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = pmrem.fromEquirectangular(hdr).texture;
+  scene.background = hdr; scene.backgroundBlurriness = 0.02; scene.environmentIntensity = 0.9;
+  sky.visible = false;
+});
+const texLoader = new THREE.TextureLoader();
+function tex(name, repeat, srgb = true) {
+  const t = texLoader.load(`assets/${name}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat);
+  t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 
 const BIOMES = [
   { name: 'Emerald Valley', sky: [0x8ec5ff, 0xf6e7c8], ground: '#5f8f4a', path: '#b9a27a', fog: 0xcfe0ef, sun: 0xfff1d6, tree: 0x2f6b3a },
@@ -75,12 +95,12 @@ function buildWorld(biome, length) {
   scene.fog = new THREE.Fog(biome.fog, 18, 70);
   skyMat.uniforms.top.value.set(biome.sky[0]); skyMat.uniforms.bottom.value.set(biome.sky[1]);
   sun.color.set(biome.sun);
-  const gt = noiseTex(biome.ground, 40); gt.repeat.set(length / 3, 12);
-  groundMat = new THREE.MeshStandardMaterial({ map: gt, roughness: 0.95 });
+  const gr = [(length + 80) / 4, 15];
+  groundMat = new THREE.MeshStandardMaterial({ map: tex('ground_diff.jpg', gr), normalMap: tex('ground_nor.jpg', gr, false), roughness: 1 });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(length + 80, 60), groundMat);
   ground.rotation.x = -Math.PI / 2; ground.position.set(length / 2, 0, 0); ground.receiveShadow = true; world.add(ground);
-  const pt = noiseTex(biome.path, 50); pt.repeat.set(length / 2, 1);
-  pathMat = new THREE.MeshStandardMaterial({ map: pt, roughness: 0.9 });
+  const pr = [(length + 20) / 1.5, 1.5];
+  pathMat = new THREE.MeshStandardMaterial({ map: tex('path_diff.jpg', pr), normalMap: tex('path_nor.jpg', pr, false), roughness: 0.9 });
   const path = new THREE.Mesh(new THREE.PlaneGeometry(length + 20, 2.2), pathMat);
   path.rotation.x = -Math.PI / 2; path.position.set(length / 2, 0.003, 0); path.receiveShadow = true; world.add(path);
   // trees & rocks behind the path (instanced: cheap on phones)
@@ -95,8 +115,8 @@ function buildWorld(biome, length) {
     m.compose(new THREE.Vector3(x, 1.3 * k + 0.9 * k, z), q, s.set(k, k, k)); crowns.setMatrixAt(i, m);
     m.compose(new THREE.Vector3(x, 0.45 * k, z), q, s.set(k, k, k)); trunks.setMatrixAt(i, m);
   }
-  crowns.castShadow = true; world.add(crowns, trunks);
-  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.35, 0), new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 1, flatShading: true }), 60);
+  crowns.castShadow = true;            // cone trees look like toys next to the photo sky; kept off until real tree models are added
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.35, 2), new THREE.MeshStandardMaterial({ map: tex('rock_diff.jpg', [1, 1]), roughness: 1 }), 60);
   for (let i = 0; i < 60; i++) {
     const k = 0.4 + Math.random() * 1.4, front = Math.random() < 0.25;
     m.compose(new THREE.Vector3(-5 + Math.random() * (length + 10), 0.1 * k, front ? 1.7 + Math.random() * 0.8 : -(1.8 + Math.random() * 4)),
@@ -112,8 +132,8 @@ function buildWorld(biome, length) {
 
 // =============================== props (objects the hero interacts with) ===============================
 const M = {
-  stone: new THREE.MeshStandardMaterial({ color: 0x9b958a, roughness: 0.95 }),
-  wood: new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.85 }),
+  stone: new THREE.MeshStandardMaterial({ map: tex('rock_diff.jpg', [1, 1]), roughness: 0.95 }),
+  wood: new THREE.MeshStandardMaterial({ map: tex('wood_diff.jpg', [1, 1]), roughness: 0.8 }),
   metal: new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.85, roughness: 0.3 }),
   gold: new THREE.MeshStandardMaterial({ color: 0xffc94a, metalness: 0.9, roughness: 0.25, emissive: 0x3a2500 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 1 }),
@@ -140,7 +160,7 @@ const PROPS = {
     g.add(box(1.6, H, 2, M.stone, x + 3.2, H / 2, 0));
     return { stand: x - 0.3, after: x + 6.0, async pass(m) {
       await heroAct(m, { travel: 2.6, snap: false, keepRise: true });
-      await walkTo(x + 3.7, heroY); await heroAct('jump_turn', { travel: 1.6, rise: -heroY, snap: false, quiet: true }); } }; },
+      await walkTo(x + 3.7, heroY); await heroAct('jump_forward', { travel: 1.6, rise: -heroY, snap: false, quiet: true }); } }; },
   crate(g, x) { const c = box(0.62, 0.5, 0.5, M.wood, x + 0.55, 0.25, 0); g.add(c); const gt = gate(g, x + 1.6);
     return { stand: x, after: x + 2.2, async pass(m, ev) {
       if (m === 'lift_box' || m === 'deadlift') {
@@ -279,8 +299,12 @@ async function heroAct(id, { travel = 0, rise = 0, snap = true, at = null, hit =
 }
 async function walkTo(x, y = heroY) {
   const dist = x - heroX; if (Math.abs(dist) < 0.05) return;
-  const m = await getMotion('walk'); hero.inPlace = true; hero.play(m, { loop: true, speed: 1.0 });
-  const x0 = heroX, y0 = heroY, dur = Math.abs(dist) / 1.55;
+  const m = await getMotion('walk'); hero.inPlace = true;
+  // move at exactly the speed the feet are stepping (source stride x avatar size), so nothing slides
+  const h = m.vrm.hips, scale = hero.hipsY / m.vrm.hips_rest_height;
+  const v = Math.hypot(h[h.length - 1][0] - h[0][0], h[h.length - 1][2] - h[0][2]) / m.duration_s * scale;
+  hero.play(m, { loop: true, speed: 1.0 });
+  const x0 = heroX, y0 = heroY, dur = Math.abs(dist) / v;
   await animate(dur, (u) => { heroX = x0 + dist * u; heroY = y0 + (y - y0) * u; placeHero(); });
   await heroIdle();
 }
@@ -360,6 +384,14 @@ function showCard() {
   $('obStory').textContent = ob.map((o) => o.story).join(' ') + (ob.length > 1 ? ' Clear both in ONE command.' : '');
   $('obHint').textContent = '';
   $('rules').textContent = [level.rules.noRepeat ? 'No repeating moves this level' : ''].filter(Boolean).join(' - ');
+  // three ideas: the right one for each obstacle + decoys from other obstacles, shuffled
+  const right = pending.map((p) => obstacles[p.key].say).filter(Boolean);
+  const pool = Object.entries(obstacles).filter(([k]) => !pending.some((p) => p.key === k)).map(([, o]) => o.say).filter(Boolean);
+  const ideas = [right.join(' then '), ...pool.sort(() => Math.random() - 0.5).slice(0, 2)].sort(() => Math.random() - 0.5);
+  const chips = $('chips'); chips.innerHTML = '';
+  for (const t of ideas) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = () => submit(t); chips.append(b); }
+  $('todo').textContent = level.lv <= 2 ? 'Your turn: type what the hero should do below, press Go - or tap an idea:' : 'Your turn - what does the hero do?';
+  chips.style.display = level.lv <= 3 ? 'flex' : 'none';     // training wheels for the first levels
   $('hintBtn').textContent = `Hint (-${level.rules.hintCost} cookie${level.rules.hintCost > 1 ? 's' : ''})`;
 }
 async function levelComplete() {
@@ -499,8 +531,11 @@ function frame(dt) {
   built?.children.forEach((g) => g.userData.tick?.());
   hero.update(dt); npc.update(dt);
   const tx = heroX + 1.3, ty = heroY + 1.0;
-  camera.position.lerp(new THREE.Vector3(tx + 0.4 + (Math.random() - 0.5) * camShake, ty + 1.2 + (Math.random() - 0.5) * camShake, 6.2), Math.min(1, dt * 3));
-  camera.lookAt(tx, ty, 0);
+  const dx = tx - orbit.target.x, dy = ty - orbit.target.y;           // follow the hero, keep the player's chosen angle
+  orbit.target.x += dx * Math.min(1, dt * 3); orbit.target.y += dy * Math.min(1, dt * 3);
+  camera.position.x += dx * Math.min(1, dt * 3); camera.position.y += dy * Math.min(1, dt * 3);
+  orbit.update();
+  if (camShake) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * camShake, (Math.random() - 0.5) * camShake, 0));
   sun.position.set(heroX - 4, 10, 6); sun.target.position.set(heroX + 2, 0, 0);
   sky.position.copy(camera.position);
   renderer.render(scene, camera);
@@ -509,7 +544,7 @@ renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 0.05)));
 
 // =============================== boot ===============================
 $('helpBtn').onclick = () => { $('intro').hidden = false; };
-$('startBtn').onclick = async () => { $('intro').hidden = true; if (!level) await startLevel(); };
+$('startBtn').onclick = async () => { $('intro').hidden = true; setTimeout(() => ($('camtip').style.opacity = 0), 6000); if (!level) await startLevel(); };
 $('nextBtn').onclick = async () => { $('levelDone').hidden = true; await startLevel(); };
 window.quest = { frame, submit, debug: () => ({ t: hero.t, d: hero.motion?.duration_s, title: hero.motion?.title, loop: hero.loop,
   speed: hero.speed, onEnd: !!hero.onEnd, jobs: jobs.length, gameTime }), state: () => ({ level: state.level, score: state.score, hearts: state.hearts, cookies: state.cookies,

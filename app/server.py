@@ -84,6 +84,9 @@ def _library() -> dict[str, dict]:
             lib[f.stem] = {"id": f.stem, "title": m.get("title") or TITLES.get(f.stem, f.stem.replace("_", " ").title()),
                            "category": m.get("category", "Generated live" if d == LIVE_DIR else "Fitness"),
                            "source": "AI-generated (Kimodo)", "kind": "kimodo", "path": f}
+    if "jump_turn" in lib and "jump_forward" not in lib:      # straight jump derived from the turning jump
+        lib["jump_forward"] = {**lib["jump_turn"], "id": "jump_forward", "title": "Jump forward",
+                               "category": "Acrobatics", "derive": "strip_yaw"}
     for f in sorted(UPLOAD_DIR.glob("*.npz")):
         meta = json.loads(f.with_suffix(".json").read_text()) if f.with_suffix(".json").exists() else {}
         lib[f.stem] = {"id": f.stem, "title": meta.get("title", "From your video"), "category": "Your videos",
@@ -101,6 +104,8 @@ def _motion(mid: str) -> dict:
         raise HTTPException(404, "motion not found")
     if item["kind"] == "kimodo":
         vrm = rv.kimodo_to_vrm(str(item["path"]))
+        if item.get("derive") == "strip_yaw":
+            vrm = rv.strip_yaw(vrm)
         soma = kimodo_io.load_kimodo_npz(item["path"]).joints
         body = sk.soma77_to_body(soma)
         fps = 30.0

@@ -1,4 +1,4 @@
-"""Motion Quest: a never-ending adventure where the player gets their hero past obstacles by
+﻿"""Motion Quest: a never-ending adventure where the player gets their hero past obstacles by
 TYPING / SAYING what the hero should do, or by ACTING IT OUT on camera.
 
 * Language -> motion: synonyms first (instant, offline), then Azure OpenAI picks from the library.
@@ -21,7 +21,7 @@ router = APIRouter()
 # id: title, story, primary solutions, creative solutions, forbidden (reaction), hint, min level, prop
 OBSTACLES = {
     "gap": dict(title="The Broken Path", story="The path crumbles into a dark crack.",
-                ok=["jump_turn"], creative=["cartwheel"], hint="Get over it - in the air.", lvl=1, prop="gap"),
+                ok=["jump_forward", "jump_turn"], creative=["cartwheel"], hint="Get over it - in the air.", lvl=1, prop="gap"),
     "steps": dict(title="Old Stone Steps", story="Steep steps lead up to the next ledge.",
                   ok=["climb_stairs"], creative=[], hint="Go up.", lvl=1, prop="steps"),
     "crate": dict(title="The Heavy Crate", story="A heavy crate blocks the corridor.",
@@ -53,7 +53,7 @@ OBSTACLES = {
 }
 
 SYN = {  # word stems -> motion ids (fast path, no LLM needed)
-    "jump": ["jump_turn"], "leap": ["jump_turn"], "hop": ["jump_turn"], "cartwheel": ["cartwheel"],
+    "jump": ["jump_forward"], "leap": ["jump_forward"], "hop": ["jump_forward"], "spin jump": ["jump_turn"], "turn": ["jump_turn"], "cartwheel": ["cartwheel"],
     "climb": ["climb_stairs"], "stair": ["climb_stairs"], "step up": ["climb_stairs"],
     "lift": ["lift_box"], "pick": ["lift_box"], "carry": ["lift_box"], "deadlift": ["deadlift"],
     "throw": ["throw_ball"], "toss": ["throw_ball"], "shoot": ["basketball_shot"], "pitch": ["baseball_pitch"],
@@ -110,11 +110,17 @@ def judge(steps: list[str], ids: list[str], used: list[str], no_repeat: bool) ->
     return out
 
 
+SAY = {"gap": "jump forward over the crack", "steps": "climb up the stairs", "crate": "lift the crate",
+       "bell": "throw the ball at the bell", "guard": "play the guitar for him", "dust": "sweep the floor",
+       "beam": "balance on one leg", "blade": "squat down low", "boulder": "kick the boulder",
+       "statues": "conduct the orchestra", "golf": "swing the golf club", "shadow": "dance hip hop"}
+
+
 def register(app, library_fn, llm_json, queue_fn, motion_fn, coach_fn):
     @router.get("/api/quest/obstacles")
     def obstacles():
         lib = library_fn()
-        return {k: {kk: vv for kk, vv in v.items() if kk not in ("ok", "creative", "bad")}
+        return {k: {**{kk: vv for kk, vv in v.items() if kk not in ("ok", "creative", "bad")}, "say": SAY.get(k)}
                 for k, v in OBSTACLES.items() if all(m in lib for m in v["ok"])}
 
     @router.post("/api/quest/act")
@@ -131,9 +137,9 @@ def register(app, library_fn, llm_json, queue_fn, motion_fn, coach_fn):
                 "You are the motion parser of an adventure game. The hero can ONLY perform motions from LIBRARY. "
                 "For each action the player asks for (in order, max 3), pick the CLOSEST library motion that a person "
                 "would physically do to carry it out, and rate confidence 0-1 that it matches what they mean. "
-                "Examples: 'leap across' -> jump_turn 0.9; 'serenade him' -> guitar_strum 0.8; "
+                "Examples: 'leap across' -> jump_forward 0.9; 'serenade him' -> guitar_strum 0.8; "
                 "'get under it' -> squat 0.7; 'boot the rock' -> soccer_kick 0.8; 'lead the band' -> conduct_orchestra 0.9; "
-                "'swim across' -> walk 0.1; 'fly' -> jump_turn 0.2. "
+                "'swim across' -> walk 0.1; 'fly' -> jump_forward 0.2. "
                 "Return JSON {\"picks\": [{\"id\": library id, \"confidence\": number, \"action\": the player's verb phrase}], "
                 "\"narration\": one vivid present-tense sentence of the hero doing it}. "
                 "Do NOT judge whether it solves the scene. "

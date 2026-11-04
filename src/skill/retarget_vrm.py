@@ -59,6 +59,31 @@ def mat_to_quat(m: np.ndarray) -> np.ndarray:
     return q
 
 
+def strip_yaw(v: dict, keep_initial: bool = True) -> dict:
+    """Remove the turning (rotation about the vertical axis) from a VRM motion: a 'jump with 180 turn'
+    becomes a straight jump. Body tilt, bend and limb motion are kept."""
+    out = {**v, "global": {}}
+    hq = np.asarray(v["global"]["hips"], float)                       # (T,4) x,y,z,w
+    fwd = np.stack([2 * (hq[:, 0] * hq[:, 2] + hq[:, 3] * hq[:, 1]), np.zeros(len(hq)),
+                    1 - 2 * (hq[:, 0] ** 2 + hq[:, 1] ** 2)], 1)   # hips +z axis in world
+    yaw = np.unwrap(np.arctan2(fwd[:, 0], fwd[:, 2]))
+    if keep_initial:
+        yaw = yaw - yaw[0]
+    inv = np.stack([np.zeros_like(yaw), np.sin(-yaw / 2), np.zeros_like(yaw), np.cos(-yaw / 2)], 1)
+
+    def qmul(a, b):
+        ax, ay, az, aw = a.T
+        bx, by, bz, bw = b.T
+        return np.stack([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                         aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz], 1)
+    for b, q in v["global"].items():
+        out["global"][b] = np.round(qmul(inv, np.asarray(q, float)), 5).tolist()
+    h = np.asarray(v["hips"], float)
+    h[:, [0, 2]] -= h[0, [0, 2]]
+    out["hips"] = np.round(h, 4).tolist()
+    return out
+
+
 def soma_rest_hip_height(posed_joints: np.ndarray, global_rots: np.ndarray) -> float:
     """Rebuild the T-pose from constant parent-frame offsets and return hip height above the toes."""
     idx = {n: i for i, n in enumerate(sk.SOMA77_NAMES)}
