@@ -1,0 +1,13 @@
+# Unity
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+*.csproj
+*.sln
+# Third-party art is fetched by fetch_assets.ps1 (MIT, Microsoft Rocketbox) - keep the repo small
+/Assets/ThirdParty/Rocketbox/Avatars/
+/Assets/ThirdParty/Rocketbox/Animations/

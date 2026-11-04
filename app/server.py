@@ -485,4 +485,8 @@ def _similarity(expert_body, learner_body, learner_fps, expert_fps):
 from app import quest as _quest  # noqa: E402
 
 _quest.register(app, _library, llm_json, _queue, _motion, _similarity)
+
+from app import sandbox as _sandbox  # noqa: E402
+
+_sandbox.register(app, _library, llm_json)
 app.mount("/", StaticFiles(directory=ROOT / "app" / "static", html=True), name="static")
