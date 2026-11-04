@@ -133,3 +133,37 @@ def test_mediapipe_grounding_restores_squat_depth():
     w[:, [27, 28], 1] = [[0.9, 0.9], [0.5, 0.5]]           # y-down: ankles 0.9 m below hips, then 0.5 m (squat)
     b = sk.mediapipe_to_body(w)
     assert b[0, 0, 1] == pytest.approx(0.9) and b[1, 0, 1] == pytest.approx(0.5)
+
+def _soma_standing(T=30, lean=0.0):
+    from src.skill import skeletons as sk
+    j = np.zeros((T, 77, 3))
+    I = {n: i for i, n in enumerate(sk.SOMA77_NAMES)}
+    for n in sk.SOMA77_NAMES:
+        j[:, I[n]] = (0, 1.0, 0)
+    for s, x in (("Left", .12), ("Right", -.12)):
+        j[:, I[f"{s}Foot"]] = (x, .07, 0); j[:, I[f"{s}ToeBase"]] = (x, .01, .13); j[:, I[f"{s}ToeEnd"]] = (x, 0, .19)
+        j[:, I[f"{s}Shin"]] = (x, .5, 0); j[:, I[f"{s}Leg"]] = (x, .95, 0)
+        for n in (f"{s}Hand", f"{s}HandMiddleEnd"):
+            j[:, I[n]] = (x * 2, 1.0, 0)
+    for n in ("Hips", "Spine1", "Chest", "Head", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm"):
+        j[:, I[n], 2] += lean
+    return j
+
+
+def test_physics_standing_is_balanced_and_leaning_is_not():
+    from src.skill import physics
+    assert physics.check(_soma_standing())["balanced_pct"] == 100.0
+    r = physics.check(_soma_standing(lean=0.6))
+    assert r["balanced_pct"] == 0.0 and r["worst_overhang_m"] > 0.1   # upper body only leans, so COM moves ~0.35 m
+
+
+def test_physics_detects_correct_and_moon_gravity():
+    from src.skill import physics
+    T, fps = 30, 30.0
+    j = _soma_standing(T)
+    t = np.arange(T) / fps
+    for g, ok in ((9.81, True), (1.6, False)):
+        jj = j.copy()
+        jj[:, :, 1] += 0.5 + 2.0 * t[:, None] - 0.5 * g * t[:, None] ** 2   # whole body airborne, ballistic
+        err = physics.check(jj)["gravity_error_m_s2"]
+        assert (err < 0.5) == ok

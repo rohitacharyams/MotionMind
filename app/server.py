@@ -22,14 +22,20 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[1]
+for _line in (ROOT / "app" / ".env").read_text().splitlines() if (ROOT / "app" / ".env").exists() else []:
+    if "=" in _line and not _line.lstrip().startswith("#"):
+        _k, _v = _line.split("=", 1)
+        os.environ.setdefault(_k.strip(), _v.strip())
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 import skill_demo as sd  # noqa: E402
-from src.skill import describe, kimodo_io, retarget_vrm as rv, skeletons as sk  # noqa: E402
+from src.skill import describe, kimodo_io, physics, retarget_vrm as rv, skeletons as sk  # noqa: E402
 
 DATA = ROOT / "data"
 AVATAR_DIR = DATA / "avatars"
-MOTION_DIRS = [DATA / "gpu_runs" / "kimodo_skills" / "skills", DATA / "gpu_runs" / "library" / "library"]
+MOTION_DIRS = [DATA / "gpu_runs" / "kimodo_skills" / "skills", DATA / "gpu_runs" / "library" / "library",
+               DATA / "gpu_runs" / "live"]
+LIVE_DIR = DATA / "gpu_runs" / "live"
 LIBRARY_META = ROOT / "scripts" / "gpu" / "kaggle_library" / "library.json"
 UPLOAD_DIR = DATA / "app" / "uploads"
 QUEUE = DATA / "app" / "generation_queue.json"
@@ -74,9 +80,9 @@ def _library() -> dict[str, dict]:
     lib = {}
     for d in MOTION_DIRS:
         for f in sorted(d.glob("*.npz")) if d.exists() else []:
-            m = meta.get(f.stem, {})
+            m = meta.get(f.stem) or (json.loads(f.with_suffix(".json").read_text()) if f.with_suffix(".json").exists() else {})
             lib[f.stem] = {"id": f.stem, "title": m.get("title") or TITLES.get(f.stem, f.stem.replace("_", " ").title()),
-                           "category": m.get("category", "Fitness"),
+                           "category": m.get("category", "Generated live" if d == LIVE_DIR else "Fitness"),
                            "source": "AI-generated (Kimodo)", "kind": "kimodo", "path": f}
     for f in sorted(UPLOAD_DIR.glob("*.npz")):
         meta = json.loads(f.with_suffix(".json").read_text()) if f.with_suffix(".json").exists() else {}
@@ -95,14 +101,17 @@ def _motion(mid: str) -> dict:
         raise HTTPException(404, "motion not found")
     if item["kind"] == "kimodo":
         vrm = rv.kimodo_to_vrm(str(item["path"]))
-        body = sk.soma77_to_body(kimodo_io.load_kimodo_npz(item["path"]).joints)
+        soma = kimodo_io.load_kimodo_npz(item["path"]).joints
+        body = sk.soma77_to_body(soma)
         fps = 30.0
+        phys = physics.check(soma)
     else:
         with np.load(item["path"], allow_pickle=False) as z:
             body, fps = np.asarray(z["body"], float), float(z["fps"])
         vrm = rv.body_to_vrm(body, fps)
+        phys = None
     out = {"id": mid, "title": item["title"], "source": item["source"], "fps": fps,
-           "duration_s": round(len(body) / fps, 2), "steps": describe.steps(body, fps),
+           "duration_s": round(len(body) / fps, 2), "steps": describe.steps(body, fps), "physics": phys,
            "vrm": vrm, "_body": body}
     _cache[mid] = out
     return out
@@ -255,9 +264,40 @@ def generate(req: GenRequest):
     if b["queued"] >= b["max_new_moves_this_week"]:
         raise HTTPException(429, "This week's GPU budget is used up - new moves resume next week. "
                                  "Try a move from the library or upload a video.")
-    n = _queue(req.prompt.strip())
+    prompt = req.prompt.strip()
+    url = os.environ.get("MODAL_GENERATE_URL")
+    if url:
+        return _generate_live(url, prompt)
+    n = _queue(prompt)
     return {"queued": True, "position": n, "budget": budget(),
             "message": "Queued for the GPU motion generator. New motions are produced in batches."}
+
+
+def _generate_live(url: str, prompt: str) -> dict:
+    import base64
+    body = json.dumps({"prompt": prompt, "duration": 4.0, "secret": os.environ.get("MOTIONMIND_SECRET", "")}).encode()
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}),
+                                    timeout=300) as r:
+            out = json.loads(r.read())
+        data = base64.b64decode(out["npz_b64"])
+    except Exception as e:
+        raise HTTPException(502, f"live generator unavailable ({type(e).__name__})")
+    LIVE_DIR.mkdir(parents=True, exist_ok=True)
+    mid = ("live_" + re.sub(r"[^a-z0-9]+", "_", prompt.lower()).strip("_"))[:48] + "_" + uuid.uuid4().hex[:4]
+    (LIVE_DIR / f"{mid}.npz").write_bytes(data)
+    try:                                                       # reject anything that is not a valid Kimodo motion
+        kimodo_io.load_kimodo_npz(LIVE_DIR / f"{mid}.npz")
+    except Exception:
+        (LIVE_DIR / f"{mid}.npz").unlink(missing_ok=True)
+        raise HTTPException(502, "generator returned an invalid motion")
+    (LIVE_DIR / f"{mid}.json").write_text(json.dumps({"title": prompt[:60].capitalize(), "prompt": prompt}))
+    q = json.loads(QUEUE.read_text()) if QUEUE.exists() else []
+    q.append({"prompt": prompt, "time": t0, "status": "done", "done_time": time.time(), "motion_id": mid,
+              "gpu_s": float(out.get("gpu_seconds", time.time() - t0))})
+    QUEUE.write_text(json.dumps(q, indent=1))
+    return {"queued": False, "motion_id": mid, "budget": budget()}
 
 
 # ---------------- chat / voice brain ----------------
@@ -350,10 +390,32 @@ def _rule_brain(msg: str, cur: str | None, fb: dict | None) -> dict:
     return {"reply": "Try: 'teach me a squat', 'slower', 'step 2', 'mirror', or 'practice'.", "actions": []}
 
 
-def _llm_brain(msg: str, cur: str | None, fb: dict | None, history: list[dict]) -> dict | None:
-    key = os.environ.get("GROQ_API_KEY")
-    if not key:
+def llm_json(messages: list[dict], timeout: int = 25) -> dict | None:
+    """Chat completion that must return a JSON object. Azure OpenAI first, Groq as fallback."""
+    ep, key = os.environ.get("AZURE_OPENAI_ENDPOINT", "").rstrip("/"), os.environ.get("AZURE_OPENAI_API_KEY")
+    if ep and key:
+        dep = os.environ.get("AZURE_OPENAI_DEPLOYMENT", "gpt-4o-mini")
+        ver = os.environ.get("AZURE_OPENAI_API_VERSION", "2024-10-21")
+        url, headers = f"{ep}/openai/deployments/{dep}/chat/completions?api-version={ver}", {"api-key": key}
+        body = {"messages": messages, "response_format": {"type": "json_object"}}
+    elif os.environ.get("GROQ_API_KEY"):
+        url = "https://api.groq.com/openai/v1/chat/completions"
+        headers = {"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"}
+        body = {"model": os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile"), "messages": messages,
+                "response_format": {"type": "json_object"}}
+    else:
         return None
+    req = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                 headers={**headers, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(json.loads(r.read())["choices"][0]["message"]["content"])
+    except Exception as e:  # never log the key; status/type only
+        print("LLM call failed:", type(e).__name__, getattr(e, "code", ""), flush=True)
+        return None
+
+
+def _llm_brain(msg: str, cur: str | None, fb: dict | None, history: list[dict]) -> dict | None:
     lib = _library()
     ctx = {"library": {k: v["title"] for k, v in lib.items()}, "current": cur,
            "steps": _motion(cur)["steps"] if cur else None, "last_feedback": fb}
@@ -364,19 +426,17 @@ def _llm_brain(msg: str, cur: str | None, fb: dict | None, history: list[dict]) 
               "{\"type\":\"speed\",\"value\":0.25-1.5} {\"type\":\"step\",\"index\":n|\"next\"} {\"type\":\"mirror\"} "
               "{\"type\":\"practice\"} {\"type\":\"sequence\",\"ids\":[id,...]} "
               "{\"type\":\"generate\",\"prompt\":str} (only if the move is not in the library). "
+              "Rules: when the user wants 2+ moves, use ONE sequence action (not several selects). "
+              "If a requested move is not in the library, say so honestly, add a generate action with a precise "
+              "one-sentence motion description, and offer the closest library move clearly labelled as a stand-in. "
+              "For pain or injury, suggest gentle options and recommend checking with a physiotherapist. "
               f"CONTEXT: {json.dumps(ctx)}")
     msgs = [{"role": "system", "content": system}]
     msgs += [{"role": h.get("role", "user"), "content": str(h.get("content", ""))[:500]}
              for h in history[-8:] if h.get("role") in ("user", "assistant")]
     msgs.append({"role": "user", "content": msg})
-    body = json.dumps({"model": os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile"), "messages": msgs,
-                       "temperature": 0.4, "response_format": {"type": "json_object"}}).encode()
-    req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", data=body,
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            out = json.loads(json.loads(r.read())["choices"][0]["message"]["content"])
-    except Exception:
+    out = llm_json(msgs)
+    if not isinstance(out, dict):
         return None
     acts = [a for a in out.get("actions", []) if isinstance(a, dict) and a.get("type") in
             {"select", "play", "pause", "speed", "step", "mirror", "practice", "generate", "sequence"}]
@@ -386,7 +446,7 @@ def _llm_brain(msg: str, cur: str | None, fb: dict | None, history: list[dict]) 
     for a in acts:
         if a["type"] == "select" and a.get("motion_id") not in lib:
             return None
-        if a["type"] == "generate":
+        if a["type"] == "generate" and not os.environ.get("MODAL_GENERATE_URL"):
             _queue(str(a.get("prompt", msg))[:200])
     return {"reply": str(out.get("reply", ""))[:600], "actions": acts}
 
@@ -400,7 +460,11 @@ def chat(inp: ChatIn):
 @app.get("/api/health")
 def health():
     return {"ok": True, "motions": len(_library()), "avatars": len(list(AVATAR_DIR.glob("*.vrm"))),
-            "llm": bool(os.environ.get("GROQ_API_KEY"))}
+            "llm": bool(os.environ.get("AZURE_OPENAI_API_KEY") or os.environ.get("GROQ_API_KEY")),
+            "live_gpu": bool(os.environ.get("MODAL_GENERATE_URL"))}
 
 
+from app import game as _game  # noqa: E402
+
+_game.register(app, _library, llm_json)
 app.mount("/", StaticFiles(directory=ROOT / "app" / "static", html=True), name="static")

@@ -188,7 +188,8 @@ async function selectMotion(id, autoplay = true, keepPlaylist = false) {
     ol.append(li);
   });
   $('feedback').hidden = true;
-  setStatus(`${motion.title} - ${motion.source}`, 2500);
+  setStatus(`${motion.title} - ${motion.source}` + (motion.physics?.balanced_pct != null && motion.physics.balanced_pct < 80
+    ? ` - physics check: off-balance in ${Math.round(100 - motion.physics.balanced_pct)}% of still frames` : ''), 3500);
 }
 
 function drillStep(i) {
@@ -395,6 +396,13 @@ async function runActions(actions) {
     else if (a.type === 'mirror') $('mirrorBtn').click();
     else if (a.type === 'step') drillStep(a.index);
     else if (a.type === 'practice') setTimeout(practice, 1200);
+    else if (a.type === 'generate' && a.prompt && health.live_gpu) {
+      setStatus('Generating a brand-new move on the GPU...');
+      try {
+        const r = await api('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: a.prompt }) });
+        if (r.motion_id) { await refreshMotions(r.motion_id); say('Here it is - freshly generated.'); }
+      } catch (err) { setStatus(err.message, 5000); }
+    }
   }
 }
 async function send(text) {
@@ -429,7 +437,9 @@ window.mm = { tick: (s, n = 1) => { for (let i = 0; i < n; i++) frame(s); }, see
   lowestOf: (names) => { vrm.scene.updateMatrixWorld(true); let r = { y: Infinity, b: '' };
     for (const b of names) { const n = vrm.humanoid.getNormalizedBoneNode(b); if (n) { const y = n.getWorldPosition(tmpV).y; if (y < r.y) r = { y, b }; } } return r; },
   select: (id) => selectMotion(id), state: () => ({ t, speed, mirror, motion: motion?.id, avatar: avatarId, playlist: [...playlist] }) };
+let health = {};
 (async () => {
+  health = await api('/api/health').catch(() => ({}));
   try {
     const avs = await api('/api/avatars');
     const row = $('avatars');

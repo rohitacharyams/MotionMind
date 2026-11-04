@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08090d">
+<title>Shadow Duel - MotionMind</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #08090d; color: #fff; overflow: hidden;
+    font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #stage { position: fixed; inset: 0; }
+  .hud { position: fixed; left: 0; right: 0; top: 0; padding: max(10px, env(safe-area-inset-top)) 14px 0; z-index: 3;
+    display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; pointer-events: none; }
+  .bar { height: 12px; background: #ffffff22; border-radius: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ff3d6e, #ffb03d); transition: width .2s; }
+  .bar.you i { background: linear-gradient(90deg, #36e0a0, #3dc2ff); }
+  .lbl { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #ffffffaa; margin-bottom: 3px; }
+  .mid { text-align: center; }
+  #score { font-size: 26px; font-weight: 800; }
+  #meta { font-size: 12px; color: #ffffffaa; }
+  #combo { position: fixed; top: 22%; left: 50%; transform: translateX(-50%); font-size: 42px; font-weight: 900;
+    color: #ffd23d; text-shadow: 0 4px 24px #000; opacity: 0; transition: opacity .3s; z-index: 3; pointer-events: none; }
+  #call { position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%); font-size: 64px; font-weight: 900;
+    text-shadow: 0 6px 30px #000; z-index: 3; pointer-events: none; }
+  #warn { position: fixed; top: 30%; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px;
+    background: #ff3d6e; font-weight: 700; z-index: 3; display: none; }
+  #flash { position: fixed; inset: 0; background: radial-gradient(transparent 40%, #ff002288); opacity: 0;
+    transition: opacity .25s; z-index: 2; pointer-events: none; }
+  #stance { position: fixed; left: 14px; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 3; padding: 8px 12px;
+    border-radius: 12px; background: #000a; font-weight: 700; min-width: 120px; }
+  #cam { position: fixed; right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); width: 160px; border-radius: 12px;
+    transform: scaleX(-1); z-index: 3; border: 2px solid #ffffff33; display: none; }
+  #camOv { position: fixed; right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); width: 160px; z-index: 4;
+    transform: scaleX(-1); pointer-events: none; display: none; }
+  .panel { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; background: #08090de6; }
+  .card { width: min(440px, 92vw); background: #141824; border: 1px solid #2a3145; border-radius: 20px; padding: 22px; }
+  .card h1 { margin: 0 0 6px; font-size: 30px; } .card h1 b { color: #ff3d6e; }
+  .card p { color: #c8cfdd; margin: 6px 0 14px; }
+  .card ul { padding-left: 18px; color: #c8cfdd; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  button { font: inherit; border-radius: 999px; padding: 10px 16px; border: 1px solid #2c3446; background: #1d2230;
+    color: #fff; cursor: pointer; }
+  button.go { background: #ff3d6e; border-color: #ff3d6e; font-weight: 700; }
+  select { font: inherit; background: #1d2230; color: #fff; border: 1px solid #2c3446; border-radius: 999px; padding: 8px 12px; }
+  .keys { font-size: 12px; color: #9aa6bf; }
+  a { color: #8fb4ff; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="flash"></div>
+<div class="hud">
+  <div><div class="lbl">You</div><div class="bar you"><i id="hpYou" style="width:100%"></i></div></div>
+  <div class="mid"><div id="score">0</div><div id="meta">Level 1</div></div>
+  <div><div class="lbl" style="text-align:right">Opponent</div><div class="bar"><i id="hpOpp" style="width:100%"></i></div></div>
+</div>
+<div id="combo"></div>
+<div id="call"></div>
+<div id="warn">INCOMING</div>
+<div id="stance">-</div>
+<video id="cam" playsinline muted></video>
+<canvas id="camOv"></canvas>
+
+<div class="panel" id="menu">
+  <div class="card">
+    <h1>Shadow <b>Duel</b></h1>
+    <p>A real fighter attacks you. Read the body, not the fist. Slip, duck or block with your <b>whole body</b> -
+      then punch back in the opening. The opponent learns your habits and attacks your weak side.</p>
+    <ul>
+      <li><b>Slip</b>: move your head left or right</li>
+      <li><b>Duck</b>: drop your head down</li>
+      <li><b>Block</b>: both hands up by your face</li>
+      <li><b>Counter</b>: throw a straight punch at the camera</li>
+    </ul>
+    <div class="row">
+      <select id="opp" aria-label="Opponent"></select>
+      <button class="go" id="startCam">Play with camera</button>
+      <button id="startKeys">Play with keyboard</button>
+    </div>
+    <p class="keys">Keyboard: arrows left/right = slip, down = duck, up = block, space = punch. <a href="/">Back to coach</a></p>
+  </div>
+</div>
+<div class="panel" id="result" style="display:none">
+  <div class="card">
+    <h1 id="resTitle">Round over</h1>
+    <p id="resStats"></p>
+    <ul id="resTips"><li>Your corner coach is reviewing the round...</li></ul>
+    <div class="row"><button class="go" id="again">Next round</button><button id="toMenu">Menu</button></div>
+  </div>
+</div>
+<script type="module" src="duel.js"></script>
+</body>
+</html>
