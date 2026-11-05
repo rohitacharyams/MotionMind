@@ -27,6 +27,8 @@ public class ParkourController : MonoBehaviour
 
     void Awake() { cc = GetComponent<CharacterController>(); anim = GetComponent<Animator>(); anim.applyRootMotion = false; checkpoint = transform.position; }
 
+    public string Debug => $"state={state} grounded={cc.isGrounded} vel={vel} stick={stick} pos={transform.position} ccEnabled={cc.enabled} enabled={enabled}";
+
     public void Input(Vector2 s, bool run, bool jump) { stick = s; runHeld = run; if (jump) jumpBuffer = 0.15f; }
 
     Vector3 CamRel(Vector2 s)

@@ -266,12 +266,12 @@ public static class PalaceBuilder
         sm.defaultState = loco;
 
         AnimationClip fallback = Clip("crouch_idle");
-        var air = State(sm, "Air", Clip("falling_idle", "jump", "jumping") ?? fallback);
-        var hang = State(sm, "Hang", Clip("hanging_idle", "braced_hang") ?? Clip("idle_neutral"));
-        var climb = State(sm, "ClimbUp", Clip("climbing", "braced_hang_to_crouch", "climb") ?? fallback);
+        var air = State(sm, "Air", Clip("fall", "falling_idle", "jump_up", "jump", "jumping") ?? fallback);
+        var hang = State(sm, "Hang", Clip("hang", "hanging_idle", "braced_hang") ?? Clip("idle_neutral"));
+        var climb = State(sm, "ClimbUp", Clip("climb_up", "climbing", "braced_hang_to_crouch", "climb") ?? fallback);
         var vault = State(sm, "Vault", Clip("vault", "running_jump") ?? fallback);
-        var wall = State(sm, "WallRun", Clip("wall_run", "running") ?? Clip("run_neutral"));
-        var dead = State(sm, "Dead", Clip("dying", "death") ?? fallback);
+        var wall = State(sm, "WallRun", Clip("wall_run", "run_fwd", "running") ?? Clip("run_neutral"));
+        var dead = State(sm, "Dead", Clip("death", "dying") ?? fallback);
 
         T(loco, air, 0.12f, ("Grounded", false));
         T(air, loco, 0.1f, ("Grounded", true));
@@ -294,7 +294,7 @@ public static class PalaceBuilder
 
     static AnimationClip Clip(params string[] names)
     {
-        foreach (var dir in new[] { "Assets/MotionMind/Mixamo", "Assets/ThirdParty/Rocketbox/Animations" })
+        foreach (var dir in new[] { "Assets/MotionMind/Mixamo", "Assets/MotionMind/Kimodo", "Assets/ThirdParty/Rocketbox/Animations" })
         {
             if (!AssetDatabase.IsValidFolder(dir)) continue;
             var clips = AssetDatabase.FindAssets("t:AnimationClip", new[] { dir })

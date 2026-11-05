@@ -27,7 +27,8 @@ public class RocketboxHumanoid : AssetPostprocessor
         var m = (ModelImporter)assetImporter;
         var clips = m.defaultClipAnimations;
         string n = System.IO.Path.GetFileName(assetPath).ToLower();
-        bool loop = n.Contains("walk_neutral") || n.Contains("walk_fast") || n.Contains("run_neutral") || n.Contains("idle");
+        bool loop = n.Contains("walk") || n.Contains("run_neutral") || n.Contains("idle") || n.Contains("gestic") || n.Contains("phone")
+                    || n.Contains("drink") || n.Contains("dancing") || n.Contains("clap") || n.Contains("sit_chair_idle");
         foreach (var c in clips)
         {
             c.name = System.Text.RegularExpressions.Regex.Replace(n.Replace(".max.fbx", ""), @"^[fm]_|_0\d$", "");

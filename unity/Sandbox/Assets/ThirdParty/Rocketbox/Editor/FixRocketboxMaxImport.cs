@@ -40,9 +40,12 @@ public class FixRocketboxMaxImport : AssetPostprocessor
 
     void OnPostprocessModel(GameObject g)
     {
+        if (!assetPath.Contains("/Rocketbox/")) return;
         if (g.transform.Find("Bip02") != null) RenameBip(g);
 
-        Transform pelvis = g.transform.Find("Bip01").Find("Bip01 Pelvis");
+        Transform bip = g.transform.Find("Bip01");
+        if (bip == null) return;
+        Transform pelvis = bip.Find("Bip01 Pelvis");
         if (pelvis == null) return;
         Transform spine2 = pelvis.Find("Bip01 Spine").Find("Bip01 Spine1").Find("Bip01 Spine2");
         Transform RClavicle = spine2.Find("Bip01 Neck").Find("Bip01 R Clavicle");
