@@ -98,7 +98,13 @@ public static class WorldBuilder
     {
         // Unity's bundled OpenJDK module may be missing; fall back to any installed JDK 17 (Microsoft / Temurin / env)
         var embedded = Path.Combine(EditorApplication.applicationContentsPath, "PlaybackEngines/AndroidPlayer/OpenJDK");
-        if (!Directory.Exists(embedded))
+        if (Directory.Exists(embedded))
+        {
+            EditorPrefs.SetBool("JdkUseEmbedded", true);
+            UnityEditor.Android.AndroidExternalToolsSettings.jdkRootPath = embedded;
+            Debug.Log("[MotionMind] using JDK " + embedded);
+        }
+        else
         {
             string jdk = System.Environment.GetEnvironmentVariable("JAVA_HOME");
             foreach (var root in new[] { @"C:\Program Files\Microsoft", @"C:\Program Files\Eclipse Adoptium", @"C:\Program Files\Java" })
