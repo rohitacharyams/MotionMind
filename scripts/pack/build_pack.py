@@ -138,6 +138,8 @@ def main() -> int:
         for f in list(d.glob("*.fbx")):
             cat = d / CAT_OF.get(f.stem, "Misc"); cat.mkdir(exist_ok=True); f.rename(cat / f.name)
     shutil.copytree(clean, OUT / "NPZ_raw"); shutil.rmtree(clean)
+    unity = OUT / "Unity"; unity.mkdir()
+    shutil.copy(ROOT / "scripts/pack/unity/MotionMindImporter.cs", unity / "MotionMindImporter.cs")
 
     with open(OUT / "QA_report.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=["clip", "category", "status", "skate_before", "skate_after", "pen_after", "jitter", "balance"], extrasaction="ignore")
@@ -179,8 +181,10 @@ Contents
 Clips by category
 {cats}
 
-Using in Unity: import the FBX, set Rig > Animation Type = Humanoid, Avatar = Create From This Model,
-then use the clips on any humanoid character (retargeting is automatic).
+Using in Unity (2 steps, no rig setup):
+  1. Copy Unity/MotionMindImporter.cs into any 'Editor' folder in your project (e.g. Assets/Editor/).
+  2. Copy the FBX (or FBX_InPlace) folder into Assets/MotionMind/. Every clip is imported as a Humanoid
+     animation with the correct bone mapping, and plays on any humanoid character via Unity retargeting.
 Using in Blender: File > Import > FBX. For best results use the free MotionMind Blender importer on NPZ_raw.
 
 Known limits: clips are up to ~4 s; no finger animation detail guaranteed; motions do not interact with
