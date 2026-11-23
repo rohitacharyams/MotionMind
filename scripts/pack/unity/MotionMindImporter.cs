@@ -12,8 +12,9 @@ public class MotionMindImporter : AssetPostprocessor
     static readonly Dictionary<string, string> Map = new()
     {
         { "Hips", "Hips" }, { "Spine", "Spine1" }, { "Chest", "Spine2" }, { "UpperChest", "Chest" }, { "Neck", "Neck1" }, { "Head", "Head" },
-        { "LeftShoulder", "LeftShoulder" }, { "LeftUpperArm", "LeftArm" }, { "LeftLowerArm", "LeftForeArm" }, { "LeftHand", "LeftHand" },
-        { "RightShoulder", "RightShoulder" }, { "RightUpperArm", "RightArm" }, { "RightLowerArm", "RightForeArm" }, { "RightHand", "RightHand" },
+        // Shoulders (clavicles) deliberately unmapped: otherwise Unity puts the arm swing into clavicle muscles and arms look frozen.
+        { "LeftUpperArm", "LeftArm" }, { "LeftLowerArm", "LeftForeArm" }, { "LeftHand", "LeftHand" },
+        { "RightUpperArm", "RightArm" }, { "RightLowerArm", "RightForeArm" }, { "RightHand", "RightHand" },
         { "LeftUpperLeg", "LeftLeg" }, { "LeftLowerLeg", "LeftShin" }, { "LeftFoot", "LeftFoot" }, { "LeftToes", "LeftToeBase" },
         { "RightUpperLeg", "RightLeg" }, { "RightLowerLeg", "RightShin" }, { "RightFoot", "RightFoot" }, { "RightToes", "RightToeBase" },
     };

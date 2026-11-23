@@ -20,7 +20,7 @@ public static class DemoReel
         "hip_hop_groove","moonwalk","salsa_basic","guitar_strum","drumming",
         "squat","burpee","jumping_jacks","kettlebell_swing" };
     const int W = 1280, H = 720, FPS = 30;
-    const float PerClip = 2.2f;
+    const float PerClip = 3.0f;
 
     public static void Render() => RenderClips(Order);
     public static void Test() => RenderClips(new[] { "walk_fwd", "vault", "roundhouse_kick" });
@@ -43,6 +43,18 @@ public static class DemoReel
         var anim = hero.GetComponent<Animator>() ?? hero.AddComponent<Animator>();
         anim.applyRootMotion = false;
         anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;   // otherwise limbs aren't posed when the renderer isn't 'visible' yet
+        // Batch-mode cam.Render() runs outside the player loop, so GPU skinning never refreshes and limbs look frozen.
+        // Bake each skinned mesh on the CPU every frame into a plain MeshRenderer proxy instead.
+        var skins = hero.GetComponentsInChildren<SkinnedMeshRenderer>();
+        var proxies = skins.Select(s =>
+        {
+            var p = new GameObject(s.name + "_baked");
+            p.AddComponent<MeshRenderer>().sharedMaterials = s.sharedMaterials;
+            var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            p.AddComponent<MeshFilter>().sharedMesh = m;
+            s.enabled = false;
+            return (s, p, m);
+        }).ToArray();
 
         var camGo = new GameObject("Cam"); var cam = camGo.AddComponent<Camera>();
         cam.backgroundColor = new Color(0.86f, 0.87f, 0.9f); cam.clearFlags = CameraClearFlags.SolidColor; cam.fieldOfView = 32;
@@ -63,13 +75,19 @@ public static class DemoReel
             var cp = AnimationClipPlayable.Create(graph, clip);
             cp.SetApplyFootIK(true);
             output.SetSourcePlayable(cp);
-            Debug.Log($"[Reel] {name}: humanoid={clip.humanMotion} len={clip.length:0.00}s avatarValid={(anim.avatar && anim.avatar.isValid && anim.avatar.isHuman)}");
+            float start = MostActiveStart(anim, graph, cp, clip, n / (float)FPS);
+            Debug.Log($"[Reel] {name}: humanoid={clip.humanMotion} len={clip.length:0.00}s start={start:0.00}s avatarValid={(anim.avatar && anim.avatar.isValid && anim.avatar.isHuman)}");
             for (int i = 0; i < n; i++)
             {
-                float t = i / (float)FPS;
+                float t = start + i / (float)FPS;
                 hero.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                 cp.SetTime(t);
                 graph.Evaluate();
+                foreach (var (s, p, m) in proxies)
+                {
+                    s.BakeMesh(m, true);
+                    p.transform.SetPositionAndRotation(s.transform.position, s.transform.rotation);
+                }
                 // camera: 3/4 front view that slowly orbits, framed on the body
                 var hips = anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : hero.transform;
                 Vector3 c = hips ? new Vector3(hips.position.x, 0.95f, hips.position.z) : new Vector3(0, 0.95f, 0);
@@ -85,5 +103,26 @@ public static class DemoReel
         }
         File.WriteAllText(Path.Combine(outDir, "labels.csv"), labels.ToString());
         Debug.Log($"[Reel] {frame} frames, {order.Length} clips -> {outDir}");
+    }
+
+    // Window of length 'win' with the most hand+foot travel relative to the hips, so the reel shows the action, not the lead-in.
+    static float MostActiveStart(Animator anim, PlayableGraph graph, AnimationClipPlayable cp, AnimationClip clip, float win)
+    {
+        if (clip.length <= win + 0.05f) return 0;
+        var bones = new[] { HumanBodyBones.LeftHand, HumanBodyBones.RightHand, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot }.Select(anim.GetBoneTransform).ToArray();
+        var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+        const float dt = 1f / 15;
+        int steps = Mathf.FloorToInt(clip.length / dt);
+        var act = new float[steps]; Vector3[] prev = null;
+        for (int s = 0; s < steps; s++)
+        {
+            cp.SetTime(s * dt); graph.Evaluate();
+            var cur = bones.Select(b => b.position - hips.position).ToArray();
+            if (prev != null) act[s] = cur.Zip(prev, (a, b) => (a - b).magnitude).Sum();
+            prev = cur;
+        }
+        int w = Mathf.RoundToInt(win / dt), best = 0; float bestSum = -1;
+        for (int s = 0; s + w <= steps; s++) { float sum = 0; for (int k = s; k < s + w; k++) sum += act[k]; if (sum > bestSum) { bestSum = sum; best = s; } }
+        return best * dt;
     }
 }
