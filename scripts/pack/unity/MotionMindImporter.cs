@@ -12,9 +12,8 @@ public class MotionMindImporter : AssetPostprocessor
     static readonly Dictionary<string, string> Map = new()
     {
         { "Hips", "Hips" }, { "Spine", "Spine1" }, { "Chest", "Spine2" }, { "UpperChest", "Chest" }, { "Neck", "Neck1" }, { "Head", "Head" },
-        // Shoulders (clavicles) deliberately unmapped: otherwise Unity puts the arm swing into clavicle muscles and arms look frozen.
-        { "LeftUpperArm", "LeftArm" }, { "LeftLowerArm", "LeftForeArm" }, { "LeftHand", "LeftHand" },
-        { "RightUpperArm", "RightArm" }, { "RightLowerArm", "RightForeArm" }, { "RightHand", "RightHand" },
+        { "LeftShoulder", "LeftShoulder" }, { "LeftUpperArm", "LeftArm" }, { "LeftLowerArm", "LeftForeArm" }, { "LeftHand", "LeftHand" },
+        { "RightShoulder", "RightShoulder" }, { "RightUpperArm", "RightArm" }, { "RightLowerArm", "RightForeArm" }, { "RightHand", "RightHand" },
         { "LeftUpperLeg", "LeftLeg" }, { "LeftLowerLeg", "LeftShin" }, { "LeftFoot", "LeftFoot" }, { "LeftToes", "LeftToeBase" },
         { "RightUpperLeg", "RightLeg" }, { "RightLowerLeg", "RightShin" }, { "RightFoot", "RightFoot" }, { "RightToes", "RightToeBase" },
     };
@@ -32,13 +31,32 @@ public class MotionMindImporter : AssetPostprocessor
         {
             string unityName = kv.Key;
             foreach (var h in HumanTrait.BoneName) if (h.Replace(" ", "") == kv.Key) unityName = h;
-            human.Add(new HumanBone { humanName = unityName, boneName = kv.Value, limit = new HumanLimit { useDefaultValues = true } });
+            // Wide muscle ranges so fast/extreme poses (kicks, cartwheels, deep squats) are not clamped by Unity's defaults.
+            human.Add(new HumanBone { humanName = unityName, boneName = kv.Value, limit = WideLimit(unityName) });
         }
         var d = m.humanDescription;
         d.human = human.ToArray();
         d.upperArmTwist = 0.5f; d.lowerArmTwist = 0.5f; d.upperLegTwist = 0.5f; d.lowerLegTwist = 0.5f;
         d.armStretch = 0.05f; d.legStretch = 0.05f; d.feetSpacing = 0; d.hasTranslationDoF = false;
         m.humanDescription = d;
+        m.animationCompression = ModelImporterAnimationCompression.Off;   // keep every generated key; reduction adds wobble
+    }
+
+    static HumanLimit WideLimit(string humanName)
+    {
+        int i = System.Array.IndexOf(HumanTrait.BoneName, humanName);
+        if (i < 0) return new HumanLimit { useDefaultValues = true };
+        var lim = new HumanLimit { useDefaultValues = false, axisLength = 0 };
+        var mn = Vector3.zero; var mx = Vector3.zero;
+        for (int dof = 0; dof < 3; dof++)
+        {
+            int muscle = HumanTrait.MuscleFromBone(i, dof);
+            if (muscle < 0) continue;
+            mn[dof] = HumanTrait.GetMuscleDefaultMin(muscle) * 1.5f;
+            mx[dof] = HumanTrait.GetMuscleDefaultMax(muscle) * 1.5f;
+        }
+        lim.min = mn; lim.max = mx; lim.center = Vector3.zero;
+        return lim;
     }
 
     void OnPreprocessAnimation()

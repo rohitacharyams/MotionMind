@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0d0f14">
-<link rel="manifest" href="manifest.json">
-<title>MotionMind - learn any move</title>
-<link rel="stylesheet" href="style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d12">
+<title>MotionMind Studio - your characters, any motion</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="studio.css">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
@@ -16,57 +17,63 @@
 </script>
 </head>
 <body>
-<div id="stage"></div>
-
-<header id="top">
-  <div class="brand">Motion<b>Mind</b></div>
-  <a class="btn" href="quest.html" style="text-decoration:none">Play Motion Quest</a>
-  <a class="btn" href="duel.html" style="text-decoration:none">Play Shadow Duel</a>
-  <div id="avatars" class="avatars" aria-label="Choose your coach"></div>
+<header class="topbar">
+  <div class="logo"><span class="mark"></span>MotionMind <em>Studio</em></div>
+  <div class="tag">Your characters. Any motion. One scene.</div>
+  <div class="spacer"></div>
+  <div class="seg" id="aspect" role="group" aria-label="Frame">
+    <button data-a="free" class="on">Free</button><button data-a="16/9">16:9</button><button data-a="9/16">Reel 9:16</button>
+  </div>
+  <select id="backdrop" aria-label="Backdrop">
+    <option value="studio">Studio</option><option value="stage">Stage</option><option value="dusk">Dusk</option>
+  </select>
+  <button id="exportBtn" class="ghost">Export GLB</button>
+  <button id="recordBtn" class="primary">Record reel</button>
 </header>
 
-<div id="status" class="status">Loading coach...</div>
+<main class="layout">
+  <aside class="panel left">
+    <div class="phead"><h2>Scene</h2><button id="addActor" class="small">+ Character</button></div>
+    <ul id="actors" class="actors"></ul>
+    <div id="props" class="props" hidden>
+      <h3>Selected character</h3>
+      <label>Character<select id="pAvatar"></select></label>
+      <label class="file">Use your own avatar (.vrm)<input id="vrmUpload" type="file" accept=".vrm"></label>
+      <label>Motion<span id="pMotion" class="pill">none</span></label>
+      <div class="grid2">
+        <label>Position X<input id="pX" type="range" min="-3" max="3" step="0.05"></label>
+        <label>Position Z<input id="pZ" type="range" min="-3" max="3" step="0.05"></label>
+        <label>Facing<input id="pRot" type="range" min="-180" max="180" step="5"></label>
+        <label>Start at (s)<input id="pDelay" type="number" min="0" max="20" step="0.1"></label>
+      </div>
+      <label class="check"><input id="pInPlace" type="checkbox"> Keep in place</label>
+      <button id="delActor" class="danger small">Remove character</button>
+    </div>
+  </aside>
 
-<video id="cam" playsinline muted></video>
-<canvas id="camOverlay"></canvas>
-<div id="countdown" class="countdown"></div>
+  <section class="viewport-wrap">
+    <div id="frame" class="frame"><div id="viewport"></div><div id="rec" class="rec" hidden>REC</div></div>
+    <div class="timeline">
+      <button id="playBtn" class="icon" aria-label="Play/pause">&#10074;&#10074;</button>
+      <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Timeline">
+      <span id="time" class="time">0.0s</span>
+      <label class="check"><input id="loopChk" type="checkbox" checked> Loop</label>
+    </div>
+  </section>
 
-<section id="sheet">
-  <div class="row motionsRow" id="motions"></div>
-  <div class="row controls">
-    <button id="playBtn" title="Play / pause">Pause</button>
-    <button id="speedBtn" title="Speed">1x</button>
-    <button id="mirrorBtn" title="Mirror">Mirror</button>
-    <button id="practiceBtn" class="primary" title="Practice with camera">Practice</button>
-    <label class="btn" title="Upload a video">Upload
-      <input id="uploadInput" type="file" accept="video/*" hidden>
-    </label>
-  </div>
-  <div class="uploadMode">
-    <label><input type="radio" name="umode" value="learn" checked> Upload teaches the coach</label>
-    <label><input type="radio" name="umode" value="check"> Upload checks my form</label>
-  </div>
-  <ol id="steps" class="steps"></ol>
-  <div id="feedback" class="feedback" hidden></div>
-</section>
-
-<button id="chatFab" class="fab" aria-label="Open coach chat">Coach</button>
-<section id="chat" class="chat collapsed" aria-live="polite">
-  <header>
-    <span>Coach</span>
-    <span>
-      <label class="small"><input type="checkbox" id="speakToggle" checked> Voice</label>
-      <button id="chatClose" aria-label="Minimise">-</button>
-    </span>
-  </header>
-  <div id="log" class="log"></div>
-  <form id="chatForm">
-    <button type="button" id="micBtn" title="Talk">Mic</button>
-    <input id="chatInput" autocomplete="off" placeholder="Teach me a squat... / slower / step 2">
-    <button type="submit">Send</button>
-  </form>
-</section>
-
-<script type="module" src="app.js"></script>
+  <aside class="panel right">
+    <div class="phead"><h2>Motion</h2></div>
+    <form id="genForm" class="gen">
+      <textarea id="prompt" rows="3" maxlength="200" placeholder="Describe any motion, e.g. &quot;a happy Bollywood jump with both arms up&quot;"></textarea>
+      <button class="primary" type="submit">Generate motion</button>
+      <p id="genMsg" class="muted"></p>
+    </form>
+    <input id="search" class="search" placeholder="Search the motion library">
+    <div id="library" class="library"></div>
+    <p class="muted foot">Click a motion to apply it to the selected character.</p>
+  </aside>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="studio.js"></script>
 </body>
 </html>

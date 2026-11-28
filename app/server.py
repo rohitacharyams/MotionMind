@@ -52,10 +52,18 @@ AVATAR_INFO = {
     "Theobro": ("Theo", "Personal non-profit only (VRM Public License 1.0)"),
     "AvatarSample_A": ("Ava", "VRoid sample model (pixiv): no redistribution"),
     "AvatarSample_B": ("Bea", "VRoid sample model (pixiv): no redistribution"),
-    "Seed-san": ("Seed", "VRM Public License 1.0, VirtualCast, Inc."),
-    "VRM1_Constraint_Twist_Sample": ("Twist", "VRM Public License 1.0, (c) 2022 pixiv Inc."),
+    "Seed-san": ("Seed", "VRM Public License 1.0, VirtualCast, Inc. - commercial use + redistribution allowed"),
+    "VRM1_Constraint_Twist_Sample": ("Twist", "VRM Public License 1.0, (c) 2022 pixiv Inc. - commercial use + redistribution allowed"),
 }
 AVATAR_ORDER = list(AVATAR_INFO)
+# Only these built-in avatars may be offered on a PUBLIC deployment. Verified from the licence metadata embedded
+# in each .vrm (VRM 1.0 meta): commercialUsage="corporation" AND allowRedistribution=true.
+# Everything else is personal/non-commercial/no-redistribution and is hidden when MM_PUBLIC=1.
+COMMERCIAL_AVATARS = {"Seed-san", "VRM1_Constraint_Twist_Sample"}
+PUBLIC = os.environ.get("MM_PUBLIC") == "1"
+USER_AVATAR_DIR = DATA / "app" / "user_avatars"
+USER_AVATAR_DIR.mkdir(parents=True, exist_ok=True)
+MAX_VRM = 40 * 1024 * 1024
 TITLES = {"squat": "Bodyweight squat", "jab": "Boxing jab", "golf_swing": "Golf swing",
           "shoulder_rehab": "Shoulder raise (rehab)"}
 ALIASES = {"squat": ["squat", "squats", "legs", "glutes"], "jab": ["jab", "punch", "boxing", "box"],
@@ -128,17 +136,41 @@ def avatars():
     files = sorted(AVATAR_DIR.glob("*.vrm"),
                    key=lambda f: AVATAR_ORDER.index(f.stem) if f.stem in AVATAR_ORDER else 99)
     for f in files:
+        if PUBLIC and f.stem not in COMMERCIAL_AVATARS:
+            continue
         name, lic = AVATAR_INFO.get(f.stem, (f.stem, "unknown - check license"))
         out.append({"id": f.stem, "name": name, "license": lic, "url": f"/avatars/{f.name}"})
     return out
 
 
+def _allowed_avatar_files() -> dict[str, Path]:
+    allowed = {f.name: f for f in AVATAR_DIR.glob("*.vrm") if not PUBLIC or f.stem in COMMERCIAL_AVATARS}
+    allowed.update({f.name: f for f in USER_AVATAR_DIR.glob("*.vrm")})
+    return allowed
+
+
 @app.get("/avatars/{fname}")
 def avatar_file(fname: str):
-    allowed = {f.name: f for f in AVATAR_DIR.glob("*.vrm")}
-    if fname not in allowed:
+    f = _allowed_avatar_files().get(fname)
+    if not f:
         raise HTTPException(404)
-    return FileResponse(allowed[fname], media_type="application/octet-stream")
+    return FileResponse(f, media_type="application/octet-stream")
+
+
+@app.post("/api/avatars/upload")
+async def upload_avatar(file: UploadFile = File(...)):
+    """User brings their own VRM. Stored under a random id; only the uploader gets the URL (not listed publicly)."""
+    if Path(file.filename or "").suffix.lower() != ".vrm":
+        raise HTTPException(400, "please upload a .vrm file")
+    data = await file.read(MAX_VRM + 1)
+    if len(data) > MAX_VRM:
+        raise HTTPException(413, "VRM must be under 40 MB")
+    if data[:4] != b"glTF":                                   # VRM is binary glTF; reject anything else
+        raise HTTPException(400, "not a valid VRM (binary glTF) file")
+    name = f"u_{uuid.uuid4().hex}.vrm"
+    (USER_AVATAR_DIR / name).write_bytes(data)
+    return {"id": name[:-4], "name": Path(file.filename).stem[:40], "license": "Uploaded by you",
+            "url": f"/avatars/{name}"}
 
 
 @app.get("/api/motions")

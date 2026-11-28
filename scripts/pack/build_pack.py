@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -86,6 +87,10 @@ def fix_sliding(npz_in: Path, npz_out: Path) -> None:
     for a in (0, 2):
         pad = np.pad(shift[:, a], (k // 2, k // 2), mode="edge")
         shift[:, a] = np.convolve(pad, ker, mode="valid")
+    # The old whole-body foot lock produced stop-go root motion (review 2026-11-23). It is now opt-in;
+    # by default only the floor is levelled and the generator's root trajectory is kept intact.
+    if os.environ.get("MM_FOOT_LOCK") != "1":
+        shift[:, 0] = 0.0; shift[:, 2] = 0.0
     # floor: lowest foot at y=0 (removes floating / sinking)
     floor = np.percentile(P[:, FEET, 1].min(1), 5)
     shift[:, 1] = -floor
