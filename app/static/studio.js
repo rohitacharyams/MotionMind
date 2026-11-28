@@ -41,26 +41,41 @@ let avatars = [], motions = [], selected = null, playing = true, T = 0;
 const actors = [];
 const motionCache = new Map();
 const getMotion = async (id) => { if (!motionCache.has(id)) motionCache.set(id, api(`/api/motion/${id}`)); return motionCache.get(id); };
-const sceneLength = () => Math.max(2, ...actors.map((a) => (a.motion ? a.motion.duration_s + a.delay : 0)));
+// Each character owns an independent motion TRACK: an ordered list of clips, each with its own speed.
+const clipLen = (c) => c.motion.duration_s / c.speed;
+const trackLen = (a) => a.clips.reduce((s, c) => s + clipLen(c), 0);
+const sceneLength = () => Math.max(2, ...actors.map((a) => (a.clips.length ? trackLen(a) + a.delay : 0)));
 
-async function addActor(avatarIdx = actors.length % Math.max(1, avatars.length), motionId = 'walk') {
-  const a = { id: crypto.randomUUID(), puppet: new Puppet(scene), avatar: avatars[avatarIdx], motion: null, delay: 0 };
+// Chain root travel so clip N+1 starts where clip N ended (no teleporting between clips).
+function recomputeOffsets(a) {
+  const p = a.puppet; if (!p.vrm) return;
+  const sign = p.isVrm0 ? -1 : 1; let ax = 0, az = 0;
+  for (const c of a.clips) {
+    const v = c.motion.vrm, s = p.hipsY / v.hips_rest_height, h0 = v.hips[0], h1 = v.hips[v.hips.length - 1];
+    c.offset = new THREE.Vector3(ax - h0[0] * s * sign, 0, az - h0[2] * s * sign);
+    ax = c.offset.x + h1[0] * s * sign; az = c.offset.z + h1[2] * s * sign;
+  }
+}
+
+async function addActor(avatarIdx = actors.length % Math.max(1, avatars.length), motionIds = ['walk'], from = null) {
+  const a = { id: crypto.randomUUID(), puppet: new Puppet(scene), avatar: from?.avatar || avatars[avatarIdx], clips: [], delay: from?.delay || 0, inPlace: from?.inPlace || false, loop: true };
   a.puppet.root.position.set((actors.length % 2 ? 1 : -1) * Math.ceil(actors.length / 2) * 1.1, 0, 0);
-  a.puppet.speed = 0;
+  if (from) a.puppet.root.rotation.y = from.puppet.root.rotation.y;
   actors.push(a); select(a); renderActors();
   await setAvatar(a, a.avatar);
-  if (motions.some((m) => m.id === motionId)) await setMotion(a, motionId);
+  for (const id of motionIds) if (motions.some((m) => m.id === id)) await addClip(a, id, from?.clips.find((c) => c.id === id)?.speed);
 }
 async function setAvatar(a, av) {
   a.avatar = av; renderActors();
   try { await a.puppet.load(av.url); } catch (e) { toast(`Could not load ${av.name}: ${e.message}`); }
-  if (a.motion) { a.puppet.play(a.motion, { loop: true }); a.puppet.blend = 0; a.puppet.speed = 0; }
+  recomputeOffsets(a);
 }
-async function setMotion(a, id) {
-  try { a.motion = await getMotion(id); } catch (e) { return toast(`Motion failed: ${e.message}`); }
-  a.puppet.play(a.motion, { loop: true }); a.puppet.blend = 0; a.puppet.speed = 0;
-  renderActors(); renderProps(); renderLibrary();
+async function addClip(a, id, speed = 1) {
+  let motion; try { motion = await getMotion(id); } catch (e) { return toast(`Motion failed: ${e.message}`); }
+  a.clips.push({ key: crypto.randomUUID(), id, motion, speed });
+  recomputeOffsets(a); renderActors(); renderProps(); renderLibrary();
 }
+function editTrack(a) { recomputeOffsets(a); renderActors(); renderProps(); renderLibrary(); }
 function removeActor(a) {
   const i = actors.indexOf(a); if (i < 0) return;
   scene.remove(a.puppet.root); actors.splice(i, 1);
@@ -71,23 +86,27 @@ function select(a) { selected = a; renderActors(); renderProps(); renderLibrary(
 // ---------- UI ----------
 function renderActors() {
   $('#actors').innerHTML = actors.map((a, i) => `<li data-id="${a.id}" class="${a === selected ? 'sel' : ''}">
-    <span class="dot">${i + 1}</span><span>${esc(a.avatar?.name || '...')}<small>${esc(a.motion?.title || 'no motion')}</small></span></li>`).join('')
+    <span class="dot">${i + 1}</span><span>${esc(a.avatar?.name || '...')}<small>${esc(a.clips.map((c) => c.motion.title).join(' → ') || 'no motion yet')}</small></span></li>`).join('')
     || '<li class="muted">Add a character to start your scene.</li>';
 }
 function renderProps() {
   const a = selected; $('#props').hidden = !a; if (!a) return;
   $('#pAvatar').innerHTML = avatars.map((v, i) => `<option value="${i}" ${v === a.avatar ? 'selected' : ''}>${esc(v.name)} - ${esc(v.license)}</option>`).join('');
-  $('#pMotion').textContent = a.motion?.title || 'Pick one from the library';
+  $('#track').innerHTML = a.clips.map((c, i) => `<li data-k="${c.key}"><span class="n">${i + 1}</span><span class="t">${esc(c.motion.title)}<small>${clipLen(c).toFixed(1)}s</small></span>
+    <select data-act="speed" title="Speed">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => `<option ${s === c.speed ? 'selected' : ''} value="${s}">${s}x</option>`).join('')}</select>
+    <button data-act="up" title="Move earlier" ${i ? '' : 'disabled'}>&uarr;</button><button data-act="down" title="Move later" ${i < a.clips.length - 1 ? '' : 'disabled'}>&darr;</button><button data-act="del" title="Remove">&times;</button></li>`).join('')
+    || '<li class="muted">Empty. Click motions in the library to add them here.</li>';
+  $('#trackLen').textContent = a.clips.length ? `${trackLen(a).toFixed(1)}s` : '';
   $('#pX').value = a.puppet.root.position.x; $('#pZ').value = a.puppet.root.position.z;
   $('#pRot').value = Math.round(THREE.MathUtils.radToDeg(a.puppet.root.rotation.y));
-  $('#pDelay').value = a.delay; $('#pInPlace').checked = a.puppet.inPlace;
+  $('#pDelay').value = a.delay; $('#pInPlace').checked = a.inPlace; $('#pLoop').checked = a.loop;
 }
 function renderLibrary() {
   const q = $('#search').value.trim().toLowerCase();
   const cats = {};
   for (const m of motions) if (!q || m.title.toLowerCase().includes(q) || m.category.toLowerCase().includes(q)) (cats[m.category] ||= []).push(m);
   $('#library').innerHTML = Object.entries(cats).map(([c, ms]) => `<div class="cat">${esc(c)}</div><div class="chips">${
-    ms.map((m) => `<button data-m="${esc(m.id)}" class="${selected?.motion?.id === m.id ? 'on' : ''}">${esc(m.title)}</button>`).join('')}</div>`).join('')
+    ms.map((m) => `<button data-m="${esc(m.id)}" class="${selected?.clips.some((c) => c.id === m.id) ? 'on' : ''}" title="Add to the selected character's track">${esc(m.title)}</button>`).join('')}</div>`).join('')
     || '<p class="muted">No match. Describe it above and generate it.</p>';
 }
 
@@ -99,8 +118,21 @@ $('#pX').oninput = (e) => selected && (selected.puppet.root.position.x = +e.targ
 $('#pZ').oninput = (e) => selected && (selected.puppet.root.position.z = +e.target.value);
 $('#pRot').oninput = (e) => selected && (selected.puppet.root.rotation.y = THREE.MathUtils.degToRad(+e.target.value));
 $('#pDelay').onchange = (e) => selected && (selected.delay = Math.max(0, +e.target.value || 0));
-$('#pInPlace').onchange = (e) => selected && (selected.puppet.inPlace = e.target.checked);
-$('#library').addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (!b) return; if (!selected) return toast('Add a character first'); setMotion(selected, b.dataset.m); });
+$('#pInPlace').onchange = (e) => selected && (selected.inPlace = e.target.checked);
+$('#pLoop').onchange = (e) => selected && (selected.loop = e.target.checked);
+$('#dupActor').onclick = () => selected && addActor(0, selected.clips.map((c) => c.id), selected);
+$('#track').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]'), li = e.target.closest('li[data-k]'); if (!b || !li || !selected) return;
+  const cs = selected.clips, i = cs.findIndex((c) => c.key === li.dataset.k);
+  if (b.dataset.act === 'del') cs.splice(i, 1);
+  else { const j = b.dataset.act === 'up' ? i - 1 : i + 1; [cs[i], cs[j]] = [cs[j], cs[i]]; }
+  editTrack(selected);
+});
+$('#track').addEventListener('change', (e) => {
+  const li = e.target.closest('li[data-k]'); if (!li || !selected) return;
+  selected.clips.find((c) => c.key === li.dataset.k).speed = +e.target.value; editTrack(selected);
+});
+$('#library').addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (!b) return; if (!selected) return toast('Add a character first'); addClip(selected, b.dataset.m); });
 $('#search').oninput = renderLibrary;
 $('#backdrop').onchange = (e) => setBackdrop(e.target.value);
 $('#aspect').addEventListener('click', (e) => {
@@ -121,7 +153,7 @@ $('#genForm').onsubmit = async (e) => {
   $('#genMsg').textContent = 'Sending to the motion generator...';
   try {
     const r = await api('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) });
-    if (r.motion_id) { motions = await api('/api/motions'); renderLibrary(); if (selected) await setMotion(selected, r.motion_id); $('#genMsg').textContent = 'Done - applied to the selected character.'; }
+    if (r.motion_id) { motions = await api('/api/motions'); renderLibrary(); if (selected) await addClip(selected, r.motion_id); $('#genMsg').textContent = 'Done - added to the selected character.'; }
     else $('#genMsg').textContent = `Queued (#${r.position}). Generated motions appear in the library when the GPU batch finishes.`;
   } catch (err) { $('#genMsg').textContent = err.message; }
 };
@@ -131,20 +163,33 @@ const playBtn = $('#playBtn');
 playBtn.onclick = () => { playing = !playing; playBtn.innerHTML = playing ? '&#10074;&#10074;' : '&#9654;'; };
 $('#scrub').oninput = (e) => { T = +e.target.value * sceneLength(); playing = false; playBtn.innerHTML = '&#9654;'; };
 
-function poseAt(t, dt = 0) {
-  for (const a of actors) {
-    const p = a.puppet; if (!p.vrm || !a.motion) { p.update(dt); continue; }
-    const d = a.motion.duration_s, lt = Math.max(0, t - a.delay);
-    p.t = $('#loopChk').checked ? lt % d : Math.min(lt, d - 1e-3);
-    p.update(dt);
+const BLEND_S = 0.3;
+function poseActor(a, t, dt) {
+  const p = a.puppet; if (!p.vrm) return;
+  if (!a.clips.length) { p.vrm.update(dt); return; }
+  const L = trackLen(a); let lt = Math.max(0, t - a.delay);
+  lt = a.loop && $('#loopChk').checked ? lt % L : Math.min(lt, L - 1e-3);
+  let i = 0, start = 0;
+  while (i < a.clips.length - 1 && lt >= start + clipLen(a.clips[i])) { start += clipLen(a.clips[i]); i++; }
+  const c = a.clips[i], local = (lt - start) * c.speed;
+  p.inPlace = a.inPlace; p.snap = true; p.blend = 0;
+  const off = (k) => (a.inPlace ? p.offset.set(0, 0, 0) : p.offset.copy(a.clips[k].offset));
+  if (i > 0 && local < BLEND_S) {                       // crossfade from the end of the previous clip
+    const pc = a.clips[i - 1]; p.motion = pc.motion; p.t = pc.motion.duration_s - 1e-3; off(i - 1); p.pose();
+    p.prev = {}; for (const b of HUMAN_BONES) { const n = p.vrm.humanoid.getNormalizedBoneNode(b); if (n) p.prev[b] = n.quaternion.clone(); }
+    p.prevHips = p.vrm.humanoid.getNormalizedBoneNode('hips').position.clone();
+    p.blend = 1 - local / BLEND_S;
   }
+  p.motion = c.motion; p.t = Math.min(local, c.motion.duration_s - 1e-3); off(i); p.pose();
+  p.vrm.update(dt);
 }
+function poseAt(t, dt = 0) { for (const a of actors) poseActor(a, t, dt); }
 
 // ---------- export GLB ----------
 const HUMAN_BONES = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head', 'leftShoulder', 'leftUpperArm', 'leftLowerArm', 'leftHand',
   'rightShoulder', 'rightUpperArm', 'rightLowerArm', 'rightHand', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'leftToes', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot', 'rightToes'];
 $('#exportBtn').onclick = async () => {
-  if (!actors.some((a) => a.motion)) return toast('Give at least one character a motion first');
+  if (!actors.some((a) => a.clips.length)) return toast('Give at least one character a motion first');
   const fps = 30, len = sceneLength(), n = Math.ceil(len * fps) + 1, times = Float32Array.from({ length: n }, (_, i) => i / fps);
   const tracks = [];
   const nodes = actors.filter((a) => a.puppet.vrm).flatMap((a) => HUMAN_BONES.map((b) => a.puppet.vrm.humanoid.getRawBoneNode(b)).filter(Boolean));
@@ -177,7 +222,7 @@ $('#exportBtn').onclick = async () => {
 
 // ---------- record reel ----------
 $('#recordBtn').onclick = () => {
-  if (!actors.some((a) => a.motion)) return toast('Give at least one character a motion first');
+  if (!actors.some((a) => a.clips.length)) return toast('Give at least one character a motion first');
   const stream = renderer.domElement.captureStream(30);
   const type = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 }), chunks = [];
@@ -203,5 +248,5 @@ renderer.setAnimationLoop(() => {
   try { [avatars, motions] = await Promise.all([api('/api/avatars'), api('/api/motions')]); }
   catch (e) { return toast(`Server not reachable: ${e.message}`, 8000); }
   renderLibrary();
-  if (avatars.length) await addActor(0, 'hip_hop_groove');
+  if (avatars.length) await addActor(0, ['walk', 'hip_hop_groove']);
 })();

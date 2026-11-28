@@ -39,7 +39,8 @@
       <h3>Selected character</h3>
       <label>Character<select id="pAvatar"></select></label>
       <label class="file">Use your own avatar (.vrm)<input id="vrmUpload" type="file" accept=".vrm"></label>
-      <label>Motion<span id="pMotion" class="pill">none</span></label>
+      <div class="trackhead"><span>Motion track</span><span id="trackLen" class="muted"></span></div>
+      <ol id="track" class="track"></ol>
       <div class="grid2">
         <label>Position X<input id="pX" type="range" min="-3" max="3" step="0.05"></label>
         <label>Position Z<input id="pZ" type="range" min="-3" max="3" step="0.05"></label>
@@ -47,7 +48,8 @@
         <label>Start at (s)<input id="pDelay" type="number" min="0" max="20" step="0.1"></label>
       </div>
       <label class="check"><input id="pInPlace" type="checkbox"> Keep in place</label>
-      <button id="delActor" class="danger small">Remove character</button>
+      <label class="check"><input id="pLoop" type="checkbox" checked> Loop this character's track</label>
+      <div class="row2"><button id="dupActor" class="small">Duplicate</button><button id="delActor" class="danger small">Remove</button></div>
     </div>
   </aside>
 
@@ -70,7 +72,7 @@
     </form>
     <input id="search" class="search" placeholder="Search the motion library">
     <div id="library" class="library"></div>
-    <p class="muted foot">Click a motion to apply it to the selected character.</p>
+    <p class="muted foot">Click a motion to add it to the selected character's track. Every character has its own track.</p>
   </aside>
 </main>
 <div id="toast" class="toast" hidden></div>

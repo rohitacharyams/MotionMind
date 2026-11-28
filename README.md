@@ -24,6 +24,24 @@ can **talk to in real time** (Gemini Live) to learn the movement yourself.
 > deterministic and you own every frame. Diffusion video makes pretty pixels you
 > can't control; MotionMind makes motion you can.
 
+## MotionMind Studio (new)
+
+A browser scene editor built on the same motion pipeline:
+
+- **Any number of characters**, each with its **own independent motion track**: chain clips (walk → salsa → spin),
+  set per-clip speed, reorder, crossfade automatically, and root travel continues from clip to clip.
+- **Type a motion** to generate it (Kimodo text-to-motion), or pick from the library.
+- **Bring your own avatar** (`.vrm` upload) or use the bundled commercially-licensed characters.
+- **Export GLB** of the whole animated scene for Blender / Unity / Unreal, or **record a reel** (16:9 or 9:16).
+
+```bash
+pip install fastapi "uvicorn[standard]" python-multipart numpy scipy opencv-python-headless imageio-ffmpeg
+python -m uvicorn app.server:app --port 8765     # open http://127.0.0.1:8765
+```
+Set `MM_PUBLIC=1` to expose only redistributable avatars. Live generation needs a GPU endpoint
+(`scripts/gpu/modal_kimodo.py`, set `MODAL_GENERATE_URL`); without it prompts are queued for batch generation.
+Deploy to a Hugging Face Docker Space with `python deploy/hf/deploy_space.py --repo <user>/motionmind-studio`.
+
 ## Demo
 
 <p align="center">
