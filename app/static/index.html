@@ -7,7 +7,7 @@
 <title>MotionMind Studio - your characters, any motion</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="studio.css?v=5">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
@@ -49,6 +49,15 @@
       </div>
       <label class="check"><input id="pInPlace" type="checkbox"> Keep in place</label>
       <label class="check"><input id="pLoop" type="checkbox" checked> Loop this character's track</label>
+      <div id="interactBox" class="interact off">
+        <h3>Interact with another character</h3>
+        <div class="grid2">
+          <label>Partner<select id="iPartner"></select></label>
+          <label>Action<select id="iKind"><option value="handshake">Handshake</option><option value="highfive">High five</option><option value="holdhands">Hold hands</option><option value="face">Face each other</option></select></label>
+          <label>From (s)<input id="iFrom" type="number" min="0" step="0.1"></label>
+          <label>To (s)<input id="iTo" type="number" min="0" step="0.1"></label>
+        </div>
+      </div>
       <div class="row2"><button id="dupActor" class="small">Duplicate</button><button id="delActor" class="danger small">Remove</button></div>
     </div>
   </aside>
@@ -76,6 +85,6 @@
   </aside>
 </main>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="studio.js"></script>
+<script type="module" src="studio.js?v=5"></script>
 </body>
 </html>

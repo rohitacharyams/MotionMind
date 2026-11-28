@@ -100,6 +100,11 @@ function renderProps() {
   $('#pX').value = a.puppet.root.position.x; $('#pZ').value = a.puppet.root.position.z;
   $('#pRot').value = Math.round(THREE.MathUtils.radToDeg(a.puppet.root.rotation.y));
   $('#pDelay').value = a.delay; $('#pInPlace').checked = a.inPlace; $('#pLoop').checked = a.loop;
+  const others = actors.filter((x) => x !== a);
+  $('#iPartner').innerHTML = '<option value="">Nobody</option>' + others.map((x) => `<option value="${x.id}" ${a.interact?.partner === x.id ? 'selected' : ''}>#${actors.indexOf(x) + 1} ${esc(x.avatar?.name || '')}</option>`).join('');
+  $('#iKind').value = a.interact?.kind || 'handshake';
+  $('#iFrom').value = a.interact?.from ?? 1; $('#iTo').value = a.interact?.to ?? 3;
+  $('#interactBox').classList.toggle('off', !a.interact);
 }
 function renderLibrary() {
   const q = $('#search').value.trim().toLowerCase();
@@ -120,6 +125,14 @@ $('#pRot').oninput = (e) => selected && (selected.puppet.root.rotation.y = THREE
 $('#pDelay').onchange = (e) => selected && (selected.delay = Math.max(0, +e.target.value || 0));
 $('#pInPlace').onchange = (e) => selected && (selected.inPlace = e.target.checked);
 $('#pLoop').onchange = (e) => selected && (selected.loop = e.target.checked);
+function readInteract() {
+  if (!selected) return;
+  const partner = $('#iPartner').value;
+  for (const x of actors) if (x !== selected && x.interact?.partner === selected.id) x.interact = null;   // one pair per character
+  selected.interact = partner ? { partner, kind: $('#iKind').value, from: +$('#iFrom').value || 0, to: Math.max(+$('#iTo').value || 0, (+$('#iFrom').value || 0) + 0.2) } : null;
+  $('#interactBox').classList.toggle('off', !selected.interact);
+}
+for (const id of ['#iPartner', '#iKind', '#iFrom', '#iTo']) $(id).onchange = readInteract;
 $('#dupActor').onclick = () => selected && addActor(0, selected.clips.map((c) => c.id), selected);
 $('#track').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-act]'), li = e.target.closest('li[data-k]'); if (!b || !li || !selected) return;
@@ -164,9 +177,9 @@ playBtn.onclick = () => { playing = !playing; playBtn.innerHTML = playing ? '&#1
 $('#scrub').oninput = (e) => { T = +e.target.value * sceneLength(); playing = false; playBtn.innerHTML = '&#9654;'; };
 
 const BLEND_S = 0.3;
-function poseActor(a, t, dt) {
+function poseActor(a, t, dt, deferUpdate = false) {
   const p = a.puppet; if (!p.vrm) return;
-  if (!a.clips.length) { p.vrm.update(dt); return; }
+  if (!a.clips.length) { if (!deferUpdate) p.vrm.update(dt); return; }
   const L = trackLen(a); let lt = Math.max(0, t - a.delay);
   lt = a.loop && $('#loopChk').checked ? lt % L : Math.min(lt, L - 1e-3);
   let i = 0, start = 0;
@@ -181,9 +194,63 @@ function poseActor(a, t, dt) {
     p.blend = 1 - local / BLEND_S;
   }
   p.motion = c.motion; p.t = Math.min(local, c.motion.duration_s - 1e-3); off(i); p.pose();
-  p.vrm.update(dt);
+  if (!deferUpdate) p.vrm.update(dt);
 }
-function poseAt(t, dt = 0) { for (const a of actors) poseActor(a, t, dt); }
+function poseAt(t, dt = 0) {
+  for (const a of actors) poseActor(a, t, dt, true);
+  applyInteractions(t);
+  for (const a of actors) a.puppet.vrm?.update(dt);
+}
+
+// ---------- interactions (two characters) ----------
+// Each character keeps its own motion track; an interaction adds a contact constraint on top of it, solved with
+// arm IK and blended in/out over the chosen time window. Kinds: face (turn to each other), handshake, highfive, holdhands.
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _pq = new THREE.Quaternion();
+const smooth = (x) => x * x * (3 - 2 * x);
+function weightAt(it, t) {
+  const r = 0.35; if (t < it.from - r || t > it.to + r) return 0;
+  return smooth(Math.min(1, Math.max(0, (t - (it.from - r)) / r), Math.max(0, ((it.to + r) - t) / r)));
+}
+function reach(p, side, target, w) {                       // CCD two-bone IK on the normalized arm, weighted
+  const H = p.vrm.humanoid, hand = H.getNormalizedBoneNode(`${side}Hand`);
+  const chain = [H.getNormalizedBoneNode(`${side}LowerArm`), H.getNormalizedBoneNode(`${side}UpperArm`)];
+  if (!hand || chain.some((b) => !b)) return;
+  const goal = hand.getWorldPosition(new THREE.Vector3()).lerp(target, w);
+  for (let it = 0; it < 10; it++) {
+    for (const b of chain) {
+      p.vrm.scene.updateMatrixWorld(true);
+      const bp = b.getWorldPosition(new THREE.Vector3()), e = hand.getWorldPosition(_v).sub(bp).normalize(), g = _w.copy(goal).sub(bp).normalize();
+      const rot = _q.setFromUnitVectors(e, g); b.parent.getWorldQuaternion(_pq);
+      b.quaternion.premultiply(_pq.clone().invert().multiply(rot).multiply(_pq));
+    }
+    p.vrm.scene.updateMatrixWorld(true);
+    if (hand.getWorldPosition(_v).distanceTo(goal) < 0.01) break;
+  }
+}
+function applyInteractions(t) {
+  for (const a of actors) {
+    const it = a.interact, b = it && actors.find((x) => x.id === it.partner);
+    if (!it || !b || !a.puppet.vrm || !b.puppet.vrm) continue;
+    const w = weightAt(it, t); if (!w) continue;
+    const pa = a.puppet, pb = b.puppet, ha = pa.bonePos('hips'), hb = pb.bonePos('hips');
+    if (it.kind !== 'holdhands') {                         // turn to face each other
+      const ya = Math.atan2(hb.x - ha.x, hb.z - ha.z), yb = Math.atan2(ha.x - hb.x, ha.z - hb.z);
+      for (const [p, y] of [[pa, ya], [pb, yb]]) {
+        const hips = p.vrm.humanoid.getNormalizedBoneNode('hips');
+        p.root.updateMatrixWorld(true); const cur = new THREE.Euler().setFromQuaternion(hips.getWorldQuaternion(_q), 'YXZ').y;
+        let d = y - cur; d = Math.atan2(Math.sin(d), Math.cos(d));
+        hips.quaternion.premultiply(_q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), d * w));
+      }
+      pa.vrm.scene.updateMatrixWorld(true); pb.vrm.scene.updateMatrixWorld(true);
+    }
+    if (it.kind === 'face') continue;
+    const [sa, sb] = it.kind === 'holdhands' ? ['left', 'right'] : ['right', 'right'];
+    const A = pa.bonePos(`${sa}Hand`), B = pb.bonePos(`${sb}Hand`), mid = A.clone().add(B).multiplyScalar(0.5);
+    const hipY = (ha.y + hb.y) / 2, headY = (pa.bonePos('head').y + pb.bonePos('head').y) / 2;
+    mid.y = it.kind === 'highfive' ? headY + 0.15 : it.kind === 'handshake' ? hipY + 0.15 : hipY - 0.02;
+    reach(pa, sa, mid, w); reach(pb, sb, mid, w);
+  }
+}
 
 // ---------- export GLB ----------
 const HUMAN_BONES = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head', 'leftShoulder', 'leftUpperArm', 'leftLowerArm', 'leftHand',
@@ -221,22 +288,39 @@ $('#exportBtn').onclick = async () => {
 };
 
 // ---------- record reel ----------
-$('#recordBtn').onclick = () => {
+// Frame-exact: we pose + render every frame ourselves and push it with requestFrame(), so the video is complete
+// and correctly timed even if the browser throttles animation frames.
+let recording = false;
+$('#recordBtn').onclick = async () => {
+  if (recording) return;
   if (!actors.some((a) => a.clips.length)) return toast('Give at least one character a motion first');
-  const stream = renderer.domElement.captureStream(30);
-  const type = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+  const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
+  if (!type) return toast('This browser cannot record video');
+  const stream = renderer.domElement.captureStream(0), track = stream.getVideoTracks()[0];
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 }), chunks = [];
-  rec.ondataavailable = (e) => chunks.push(e.data);
-  rec.onstop = () => { $('#rec').hidden = true; const ext = type.includes('mp4') ? 'mp4' : 'webm';
-    Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(chunks, { type })), download: `motionmind_reel.${ext}` }).click(); toast('Reel saved'); };
-  T = 0; playing = true; playBtn.innerHTML = '&#10074;&#10074;'; $('#rec').hidden = false; rec.start();
-  setTimeout(() => rec.stop(), sceneLength() * 1000 + 200);
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  const done = new Promise((r) => (rec.onstop = r));
+  recording = true; playing = false; $('#rec').hidden = false; rec.start(250);
+  const fps = 30, n = Math.round(sceneLength() * fps), t0 = performance.now();
+  // MessageChannel ticks are not throttled like setTimeout in background tabs, so frames keep real-time spacing.
+  const tick = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = r; ch.port2.postMessage(0); });
+  for (let i = 0; i < n; i++) {
+    poseAt(i / fps, 1 / fps); controls.update(); renderer.render(scene, camera); track.requestFrame();
+    $('#time').textContent = `REC ${Math.round((100 * i) / n)}%`;
+    while (performance.now() - t0 < ((i + 1) * 1000) / fps) await tick();
+  }
+  rec.stop(); await done; recording = false; $('#rec').hidden = true; playing = true;
+  if (!chunks.length) return toast('Recording failed: no frames captured');
+  const ext = type.includes('mp4') ? 'mp4' : 'webm';
+  Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(chunks, { type })), download: `motionmind_reel.${ext}` }).click();
+  toast(`Reel saved (${ext.toUpperCase()}, ${(n / fps).toFixed(1)}s)`);
 };
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
+  if (recording) return;
   if (playing) { T += dt; if (!$('#loopChk').checked && T > sceneLength()) T = sceneLength(); }
   poseAt(T, dt);
   const L = sceneLength(); $('#scrub').value = (T % L) / L; $('#time').textContent = `${(T % L).toFixed(1)}s`;
@@ -244,6 +328,12 @@ renderer.setAnimationLoop(() => {
 });
 
 // ---------- boot ----------
+// Deterministic hook used by automated checks and frame-exact rendering: pose the scene at time t and render.
+window.MM = {
+  actors, sceneLength,
+  seek(t) { playing = false; T = t; poseAt(t, 0); controls.update(); renderer.render(scene, camera); return renderer.domElement; },
+  boundaries(a) { let s = a.delay, out = []; for (const c of a.clips.slice(0, -1)) { s += clipLen(c); out.push(s); } return out; },
+};
 (async () => {
   try { [avatars, motions] = await Promise.all([api('/api/avatars'), api('/api/motions')]); }
   catch (e) { return toast(`Server not reachable: ${e.message}`, 8000); }

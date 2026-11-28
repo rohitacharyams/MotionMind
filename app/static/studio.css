@@ -48,6 +48,9 @@ h3{font-size:13px;margin:18px 0 10px;color:var(--muted);font-weight:600}
 .track button{padding:3px 7px;font-size:12px}
 .track button:disabled{opacity:.3;cursor:default}
 .row2{display:flex;gap:8px}
+.interact{border:1px solid var(--line);border-radius:10px;padding:2px 10px 4px;margin:10px 0 12px;background:#10131b}
+.interact h3{margin:10px 0 8px}
+.interact.off h3{color:var(--muted)}
 .pill{display:block;margin-top:5px;padding:7px 10px;border-radius:8px;background:#0e1117;border:1px solid var(--line);color:var(--text)}
 .viewport-wrap{display:flex;flex-direction:column;min-width:0;background:radial-gradient(ellipse at center,#141824,#0b0d12)}
 .frame{flex:1;position:relative;margin:14px auto;width:calc(100% - 28px);max-height:calc(100% - 28px);border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
