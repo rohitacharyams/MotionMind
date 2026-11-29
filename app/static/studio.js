@@ -6,7 +6,17 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Puppet } from './avatar.js';
 
 const $ = (s) => document.querySelector(s);
-const api = async (u, o) => { const r = await fetch(u, o); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText); return r.json(); };
+// Static mode (free static hosting): motions/avatars are precomputed JSON files, there is no server.
+const STATIC = !!document.querySelector('meta[name="mm-static"]');
+const staticUrl = (u) => u.replace(/^\/api\/(.*)$/, 'api/$1.json').replace(/^\/avatars\//, 'avatars/');
+const api = async (u, o) => {
+  if (STATIC) {
+    if (u === '/api/avatars/upload') { const f = o.body.get('file'); return { id: 'local_' + Date.now(), name: f.name.replace(/\.vrm$/i, '').slice(0, 40), license: 'Your file (stays on your device)', url: URL.createObjectURL(f) }; }
+    if (u === '/api/generate') throw new Error('Text-to-motion generation is not live on this free demo yet. Pick from the library, or run MotionMind locally with a GPU.');
+    u = staticUrl(u);
+  }
+  const r = await fetch(u, o); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText); return r.json();
+};
 const toast = (m, ms = 3500) => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), ms); };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -337,6 +347,7 @@ window.MM = {
 (async () => {
   try { [avatars, motions] = await Promise.all([api('/api/avatars'), api('/api/motions')]); }
   catch (e) { return toast(`Server not reachable: ${e.message}`, 8000); }
+  if (STATIC) avatars.forEach((a) => (a.url = staticUrl(a.url)));
   renderLibrary();
   if (avatars.length) await addActor(0, ['walk', 'hip_hop_groove']);
 })();
