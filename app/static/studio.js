@@ -247,7 +247,11 @@ function applyInteractions(t) {
       const ya = Math.atan2(hb.x - ha.x, hb.z - ha.z), yb = Math.atan2(ha.x - hb.x, ha.z - hb.z);
       for (const [p, y] of [[pa, ya], [pb, yb]]) {
         const hips = p.vrm.humanoid.getNormalizedBoneNode('hips');
-        p.root.updateMatrixWorld(true); const cur = new THREE.Euler().setFromQuaternion(hips.getWorldQuaternion(_q), 'YXZ').y;
+        // Facing from the body itself (character's left hip minus right hip, crossed with up), not from the hip
+        // bone's rotation: VRM0 and VRM1 rigs have opposite bone forward axes, which turned one character away.
+        p.vrm.scene.updateMatrixWorld(true);
+        const side = p.bonePos('leftUpperLeg').sub(p.bonePos('rightUpperLeg'));
+        const cur = Math.atan2(-side.z, side.x);
         let d = y - cur; d = Math.atan2(Math.sin(d), Math.cos(d));
         hips.quaternion.premultiply(_q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), d * w));
       }
@@ -340,7 +344,7 @@ renderer.setAnimationLoop(() => {
 // ---------- boot ----------
 // Deterministic hook used by automated checks and frame-exact rendering: pose the scene at time t and render.
 window.MM = {
-  actors, sceneLength,
+  actors, sceneLength, camera, controls, addActor, addClip, setBackdrop,
   seek(t) { playing = false; T = t; poseAt(t, 0); controls.update(); renderer.render(scene, camera); return renderer.domElement; },
   boundaries(a) { let s = a.delay, out = []; for (const c of a.clips.slice(0, -1)) { s += clipLen(c); out.push(s); } return out; },
 };
