@@ -7,7 +7,7 @@
 <title>MotionMind Studio - your characters, any motion</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="studio.css?v=6">
+<link rel="stylesheet" href="studio.css?v=8">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
@@ -63,7 +63,7 @@
   </aside>
 
   <section class="viewport-wrap">
-    <div id="frame" class="frame"><div id="viewport"></div><div id="rec" class="rec" hidden>REC</div></div>
+    <div id="frame" class="frame"><div id="viewport"></div><div id="loading" class="loading">Loading characters and motions...</div><div id="rec" class="rec" hidden>REC</div></div>
     <div class="timeline">
       <button id="playBtn" class="icon" aria-label="Play/pause">&#10074;&#10074;</button>
       <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Timeline">
@@ -85,6 +85,6 @@
   </aside>
 </main>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="studio.js?v=6"></script>
+<script type="module" src="studio.js?v=8"></script>
 </body>
 </html>

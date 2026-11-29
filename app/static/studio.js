@@ -349,5 +349,6 @@ window.MM = {
   catch (e) { return toast(`Server not reachable: ${e.message}`, 8000); }
   if (STATIC) avatars.forEach((a) => (a.url = staticUrl(a.url)));
   renderLibrary();
-  if (avatars.length) await addActor(0, ['walk', 'hip_hop_groove']);
+  if (avatars.length) await addActor(Math.max(0, avatars.findIndex((v) => v.id.includes('Twist'))), ['walk', 'hip_hop_groove']);
+  $('#loading')?.remove();
 })();
