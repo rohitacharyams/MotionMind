@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="mm-static" content="1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MotionMind Arena - train your team, battle other teams</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="studio.css?v=10">
+<link rel="stylesheet" href="arena.css?v=1">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"
+} }
+</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="logo"><span class="mark"></span>MotionMind <em>Arena</em></div>
+  <div class="tag">Build a team. Train it. Beat other teams.</div>
+  <div class="spacer"></div>
+  <a class="navlink" href="index.html">Studio</a>
+  <div class="stat"><span id="pPoints">0</span> pts</div>
+  <div class="stat"><span id="pRecord">0W 0L</span></div>
+</header>
+<main class="layout">
+  <aside class="panel left">
+    <div class="phead"><h2>Your team</h2></div>
+    <label class="tname">Team name<input id="teamName" maxlength="24"></label>
+    <ul id="roster" class="roster"></ul>
+    <p class="muted">Train a fighter: 10 pts per upgrade. Win battles to earn points.</p>
+  </aside>
+  <section class="viewport-wrap">
+    <div id="frame" class="frame"><div id="viewport"></div><div id="overlay"></div>
+      <div id="banner" class="banner" hidden></div>
+      <div id="loading" class="loading">Loading fighters...</div></div>
+    <div class="timeline">
+      <button id="fightBtn" class="primary">Find opponent &amp; fight</button>
+      <span id="vs" class="muted"></span>
+    </div>
+  </section>
+  <aside class="panel right">
+    <div class="phead"><h2>Battle log</h2></div>
+    <ol id="log" class="log"></ol>
+    <div class="phead"><h2>Leaderboard</h2></div>
+    <ol id="board" class="board"></ol>
+    <p class="muted foot">Leaderboard is stored in this browser for now.</p>
+  </aside>
+</main>
+<script type="module" src="arena.js?v=1"></script>
+</body>
+</html>
