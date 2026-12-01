@@ -36,8 +36,9 @@ def build(out: Path) -> None:
     if out.exists():
         shutil.rmtree(out)
     shutil.copytree(ROOT / "app" / "static", out, ignore=shutil.ignore_patterns("coach.html", "quest*", "duel*", "app.js", "style.css"))
-    html = (out / "index.html").read_text(encoding="utf-8")
-    (out / "index.html").write_text(html.replace("<head>", '<head>\n<meta name="mm-static" content="1">', 1), encoding="utf-8")
+    for page in ("index.html", "arena.html"):
+        html = (out / page).read_text(encoding="utf-8")
+        (out / page).write_text(html.replace("<head>", '<head>\n<meta name="mm-static" content="1">', 1), encoding="utf-8")
     api = out / "api"; (api / "motion").mkdir(parents=True)
     avatars = c.get("/api/avatars").json()
     motions = [m for m in c.get("/api/motions").json() if m.get("kind") == "kimodo"]   # never ship user uploads
