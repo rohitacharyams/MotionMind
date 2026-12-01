@@ -1,7 +1,7 @@
 # MotionMind
 
 <p align="center">
-  <img src=".github/banner.png" alt="MotionMind — any video into 3D avatar motion an AI understands, teaches and remixes" width="100%">
+  <img src=".github/banner.png" alt="MotionMind: type a motion, put it on any character, build multi-character 3D scenes in your browser" width="100%">
 </p>
 
 <p align="center">
@@ -45,15 +45,13 @@ Deploy to a Hugging Face Docker Space with `python deploy/hf/deploy_space.py --r
 ## Demo
 
 <p align="center">
-  <img src=".github/demo.gif" alt="MotionMind demo — a 3D VRM avatar performing an AIST++ hip-hop routine" width="430">
+  <img src=".github/demo.gif" alt="MotionMind Studio demo: building a motion track, adding a second character, and two characters shaking hands" width="720">
 </p>
 
-<p align="center"><em>A VRM avatar performing a hip-hop routine (AIST++ SMPL
-motion) retargeted onto the rig and played in the browser runtime (three.js +
-three-vrm). The rotations are real, per-bone and deterministic — the same clip
-drives any avatar, and the exact same path renders motion extracted from your own
-videos via <code>video → GVHMR → SMPL</code>.
-<br><sub>Avatar: VRoid sample model (© pixiv) · Motion: AIST++ Dance DB (Google, CC BY 4.0).</sub></em></p>
+<p align="center"><em>MotionMind Studio in the browser: build each character's motion track from the
+library, add more characters, make them interact (here, a handshake), then export the scene
+as GLB or record a reel. <a href="https://rohitacharyams.github.io/MotionMind/">Try it live</a>.
+<br><sub>Avatars: VRoid sample models (© pixiv) and the author's own models · Motion: MotionMind library (AI-generated with NVIDIA Kimodo).</sub></em></p>
 
 ```
    video  ──►  extract SMPL  ──►  retarget to avatar  ──►  play in 3D
