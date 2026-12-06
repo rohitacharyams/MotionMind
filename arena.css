@@ -1,0 +1,24 @@
+.navlink{color:var(--text);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+.stat{background:#161a24;border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-weight:600}
+.tname{display:block;font-size:12px;color:var(--muted);margin-bottom:12px}.tname input{margin-top:5px;background:#0e1117;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;color:var(--text)}
+.roster{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:10px}
+.roster li{border:1px solid var(--line);border-radius:10px;padding:10px;background:#0e1117}
+.roster .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px}
+.roster .top select{width:auto;flex:1;padding:4px 6px;font-size:12.5px}
+.roster .lvl{font-size:12px;color:var(--muted);white-space:nowrap}
+.roster .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.roster .stats div{font-size:12px;color:var(--muted);text-align:center}
+.roster .stats b{display:block;color:var(--text);font-size:15px}
+.roster .stats button{width:100%;margin-top:4px;padding:3px;font-size:11.5px}
+.log,.board{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:4px;font-size:12.5px;max-height:34vh;overflow:auto}
+.log li{color:var(--muted)}.log li b{color:var(--text)}
+.board li{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;background:#0e1117}
+.board li.me{outline:1px solid var(--accent)}
+#overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.hp{position:absolute;width:74px;margin-left:-37px;font:600 11px Inter,sans-serif;color:#fff;text-align:center;text-shadow:0 1px 2px #000}
+.hp i{display:block;height:6px;border-radius:3px;background:#2a2f3d;margin-top:2px;overflow:hidden}
+.hp i b{display:block;height:100%;transition:width .2s}
+.hp.blue i b{background:#4aa3ff}.hp.red i b{background:#ff4d6d}
+.dmg{position:absolute;font:800 22px Inter,sans-serif;color:#ffd84a;text-shadow:0 2px 4px #000;animation:up .9s forwards}
+@keyframes up{to{transform:translateY(-50px);opacity:0}}
+.banner{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);font:800 54px Inter,sans-serif;color:#fff;text-shadow:0 4px 18px #000c;background:#0009;padding:16px 40px;border-radius:18px}

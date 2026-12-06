@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="mm-static" content="1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d12">
+<title>MotionMind Studio - your characters, any motion</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="studio.css?v=10">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"
+} }
+</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="logo"><span class="mark"></span>MotionMind <em>Studio</em></div>
+  <div class="tag">Your characters. Any motion. One scene.</div>
+  <div class="spacer"></div>
+  <div class="seg" id="aspect" role="group" aria-label="Frame">
+    <button data-a="free" class="on">Free</button><button data-a="16/9">16:9</button><button data-a="9/16">Reel 9:16</button>
+  </div>
+  <select id="backdrop" aria-label="Backdrop">
+    <option value="studio">Studio</option><option value="stage">Stage</option><option value="dusk">Dusk</option>
+  </select>
+  <a href="village.html" class="ghost" style="text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:7px 12px;color:inherit">Village</a>
+  <a href="arena.html" class="ghost" style="text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:7px 12px;color:inherit">Arena</a>
+  <button id="exportBtn" class="ghost">Export GLB</button>
+  <button id="recordBtn" class="primary">Record reel</button>
+</header>
+
+<main class="layout">
+  <aside class="panel left">
+    <div class="phead"><h2>Scene</h2><button id="addActor" class="small">+ Character</button></div>
+    <ul id="actors" class="actors"></ul>
+    <div id="props" class="props" hidden>
+      <h3>Selected character</h3>
+      <label>Character<select id="pAvatar"></select></label>
+      <label class="file">Use your own avatar (.vrm)<input id="vrmUpload" type="file" accept=".vrm"></label>
+      <div class="trackhead"><span>Motion track</span><span id="trackLen" class="muted"></span></div>
+      <ol id="track" class="track"></ol>
+      <div class="grid2">
+        <label>Position X<input id="pX" type="range" min="-3" max="3" step="0.05"></label>
+        <label>Position Z<input id="pZ" type="range" min="-3" max="3" step="0.05"></label>
+        <label>Facing<input id="pRot" type="range" min="-180" max="180" step="5"></label>
+        <label>Start at (s)<input id="pDelay" type="number" min="0" max="20" step="0.1"></label>
+      </div>
+      <label class="check"><input id="pInPlace" type="checkbox"> Keep in place</label>
+      <label class="check"><input id="pLoop" type="checkbox" checked> Loop this character's track</label>
+      <div id="interactBox" class="interact off">
+        <h3>Interact with another character</h3>
+        <div class="grid2">
+          <label>Partner<select id="iPartner"></select></label>
+          <label>Action<select id="iKind"><option value="handshake">Handshake</option><option value="highfive">High five</option><option value="holdhands">Hold hands</option><option value="face">Face each other</option></select></label>
+          <label>From (s)<input id="iFrom" type="number" min="0" step="0.1"></label>
+          <label>To (s)<input id="iTo" type="number" min="0" step="0.1"></label>
+        </div>
+      </div>
+      <div class="row2"><button id="dupActor" class="small">Duplicate</button><button id="delActor" class="danger small">Remove</button></div>
+    </div>
+  </aside>
+
+  <section class="viewport-wrap">
+    <div id="frame" class="frame"><div id="viewport"></div><div id="loading" class="loading">Loading characters and motions...</div><div id="rec" class="rec" hidden>REC</div></div>
+    <div class="timeline">
+      <button id="playBtn" class="icon" aria-label="Play/pause">&#10074;&#10074;</button>
+      <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Timeline">
+      <span id="time" class="time">0.0s</span>
+      <label class="check"><input id="loopChk" type="checkbox" checked> Loop</label>
+    </div>
+  </section>
+
+  <aside class="panel right">
+    <div class="phead"><h2>Motion</h2></div>
+    <form id="genForm" class="gen">
+      <textarea id="prompt" rows="3" maxlength="200" placeholder="Describe any motion, e.g. &quot;a happy Bollywood jump with both arms up&quot;"></textarea>
+      <button class="primary" type="submit">Generate motion</button>
+      <p id="genMsg" class="muted"></p>
+    </form>
+    <input id="search" class="search" placeholder="Search the motion library">
+    <div id="library" class="library"></div>
+    <p class="muted foot">Click a motion to add it to the selected character's track. Every character has its own track.</p>
+  </aside>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="studio.js?v=10"></script>
+</body>
+</html>
