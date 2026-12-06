@@ -1,0 +1,12 @@
+.people{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
+.people li{border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#0e1117;cursor:pointer}
+.people li.sel{border-color:var(--accent);background:#171a26}
+.people .row1{display:flex;justify-content:space-between;font-weight:600;margin-bottom:4px}
+.people .doing{font-size:12px;color:var(--muted);margin-bottom:6px;min-height:16px}
+.people .bars{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.people .bars div{font-size:10.5px;color:var(--muted)}
+.people .bars i{display:block;height:5px;border-radius:3px;background:#2a2f3d;margin-top:2px;overflow:hidden}
+.people .bars i b{display:block;height:100%}
+.tagname{position:absolute;transform:translate(-50%,-100%);font:600 12px Inter,sans-serif;color:#fff;text-shadow:0 1px 3px #000;text-align:center;white-space:nowrap;pointer-events:none}
+.tagname .say{display:block;margin-bottom:4px;background:#fff;color:#111;font-weight:500;padding:4px 8px;border-radius:10px;max-width:220px;white-space:normal}
+.tagname .say:empty{display:none}

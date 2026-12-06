@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MotionMind Village - AI characters living their own lives</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="studio.css?v=10">
+<link rel="stylesheet" href="arena.css?v=1">
+<link rel="stylesheet" href="village.css?v=1">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"
+} }
+</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="logo"><span class="mark"></span>MotionMind <em>Village</em></div>
+  <div class="tag">AI characters with needs, memories and goals, living in their own world.</div>
+  <div class="spacer"></div>
+  <a class="navlink" href="index.html">Studio</a>
+  <a class="navlink" href="arena.html">Arena</a>
+  <div class="seg" id="speed"><button data-s="1" class="on">1x</button><button data-s="3">3x</button><button data-s="8">8x</button></div>
+  <div class="stat" id="clock">Day 1, 08:00</div>
+</header>
+<main class="layout">
+  <aside class="panel left">
+    <div class="phead"><h2>Villagers</h2></div>
+    <ul id="people" class="people"></ul>
+    <p class="muted">Click a villager to follow them and read their diary.</p>
+  </aside>
+  <section class="viewport-wrap">
+    <div id="frame" class="frame"><div id="viewport"></div><div id="overlay"></div>
+      <div id="loading" class="loading">Waking up the villagers...</div></div>
+  </section>
+  <aside class="panel right">
+    <div class="phead"><h2 id="diaryTitle">Diary</h2></div>
+    <ol id="diary" class="log"></ol>
+    <div class="phead"><h2>Village news</h2></div>
+    <ol id="news" class="log"></ol>
+    <p class="muted foot">Each villager has a simple brain: needs (energy, social, fun), a goal (build a home), memories of what they did and who they met, and they choose actions by what matters most right now.</p>
+  </aside>
+</main>
+<script type="module" src="village.js?v=1"></script>
+</body>
+</html>

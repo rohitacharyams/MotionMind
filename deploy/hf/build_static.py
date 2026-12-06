@@ -36,7 +36,7 @@ def build(out: Path) -> None:
     if out.exists():
         shutil.rmtree(out)
     shutil.copytree(ROOT / "app" / "static", out, ignore=shutil.ignore_patterns("coach.html", "quest*", "duel*", "app.js", "style.css"))
-    for page in ("index.html", "arena.html"):
+    for page in ("index.html", "arena.html", "village.html"):
         html = (out / page).read_text(encoding="utf-8")
         (out / page).write_text(html.replace("<head>", '<head>\n<meta name="mm-static" content="1">', 1), encoding="utf-8")
     api = out / "api"; (api / "motion").mkdir(parents=True)
