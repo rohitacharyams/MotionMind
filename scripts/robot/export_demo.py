@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from src.robot.gate import PLANTED_M, check, diagnose, source_check  # noqa: E402
 from src.robot.retarget import TARGETS, Retargeter, human_to_zup, load_joints  # noqa: E402
 
-CLIPS = ["squat", "tree_pose", "jab", "tennis_serve", "walk", "lunge", "pushup"]
+CLIPS = ["squat", "jab", "pushup", "plank", "tree_pose", "tennis_serve", "walk", "lunge"]
 SRC = ROOT / "data/gpu_runs/library/library"
 OUT = ROOT / "app/static/qa-demo"
 

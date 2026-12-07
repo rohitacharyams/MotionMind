@@ -121,6 +121,9 @@ class Retargeter:
         self.joint_names = [self.m.joint(i).name for i in hinge]
         mujoco.mj_forward(self.m, self.d)
         self.robot_pelvis_h = self.d.xpos[self.bids[target.root_body]][2]
+        bx = lambda n: self.d.xpos[self.m.body(n).id]
+        self.robot_leg = np.linalg.norm(bx("left_hip_roll_link") - bx("left_knee_link")) + \
+            np.linalg.norm(bx("left_knee_link") - bx("left_ankle_roll_link"))
         self.foot_ids = [self.m.body(b).id for b in target.foot_bodies]
         # ankle-body height when the sole rests on the floor
         sole = self.foot_heights(self.m.qpos0[None])[0]
@@ -187,8 +190,9 @@ class Retargeter:
         tilt = H[:, SMPL["spine3"], 2] - H[:, SMPL["pelvis"], 2]
         prone = tilt < 0.12
         contact = contact & ~prone[:, None]
-        human_pelvis_h = np.median(H[:, SMPL["pelvis"], 2])
-        s = self.robot_pelvis_h / human_pelvis_h
+        human_leg = np.median(np.linalg.norm(H[:, SMPL["l_hip"]] - H[:, SMPL["l_knee"]], axis=1)
+                              + np.linalg.norm(H[:, SMPL["l_knee"]] - H[:, SMPL["l_ankle"]], axis=1))
+        s = self.robot_leg / human_leg      # limb lengths don't change with pose (pelvis height does)
         m, d, nv = self.m, self.d, self.m.nv
         q = m.qpos0.copy()
         out = np.zeros((len(H), m.nq))
@@ -234,7 +238,7 @@ class Retargeter:
                     tgt[fb] = lock[k]
                 else:
                     lock[k] = None
-                    tgt[fb][2] = max(tgt[fb][2], self.ankle_h[k] + 0.03)   # swing-foot clearance
+                    tgt[fb][2] = max(tgt[fb][2], self.ankle_h[k] + 0.05)   # swing-foot clearance
             q_prev = q.copy()
             for _ in range(iters * 8 if t == 0 else iters):
                 d.qpos[:] = q
@@ -254,10 +258,10 @@ class Retargeter:
                     e = tgt[body] - d.xpos[bid]
                     A += w * Jp.T @ Jp
                     b += w * Jp.T @ e
-                    if k >= 0 and not contact[t, k] and d.xpos[bid][2] < self.ankle_h[k] + 0.02:
+                    if k >= 0 and not contact[t, k] and d.xpos[bid][2] < self.ankle_h[k] + 0.045:
                         jz = Jp[2]                      # unplanted foot near the floor: lift it hard
                         A += 40.0 * np.outer(jz, jz)
-                        b += 40.0 * jz * (self.ankle_h[k] + 0.03 - d.xpos[bid][2])
+                        b += 40.0 * jz * (self.ankle_h[k] + 0.05 - d.xpos[bid][2])
                 planted = [(d.xpos[self.foot_ids[k]] + d.xmat[self.foot_ids[k]].reshape(3, 3) @ self.sole_off[k])[:2]
                            for k in range(2) if contact[t, k]]
                 if balance and planted and static[t]:
@@ -319,15 +323,7 @@ class Retargeter:
         for g in range(m.ngeom):
             if not m.geom_contype[g] or g in self.floor_g:
                 continue
-            c = d.geom_xpos[g]
-            if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_CAPSULE:
-                ax, (r, hl) = d.geom_xmat[g].reshape(3, 3)[:, 2], m.geom_size[g][:2]
-                z = min(c[2] + hl * ax[2], c[2] - hl * ax[2]) - r
-            elif m.geom_type[g] == mujoco.mjtGeom.mjGEOM_SPHERE:
-                z = c[2] - m.geom_size[g][0]
-            else:
-                z = c[2] - m.geom_rbound[g]
-            low = min(low, z)
+            low = min(low, self.geom_bottom(g))
         return low
 
     def foot_heights(self, Q: np.ndarray) -> np.ndarray:
@@ -340,9 +336,22 @@ class Retargeter:
             d.qpos[:] = q
             mujoco.mj_kinematics(m, d)
             for k, gs in enumerate(gids):
-                z = []
-                for g in gs:
-                    c, ax, (r, hl) = d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3)[:, 2], m.geom_size[g][:2]
-                    z.append(min(c[2] + hl * ax[2], c[2] - hl * ax[2]) - r)
-                res[t, k] = min(z)
+                res[t, k] = min(self.geom_bottom(g) for g in gs)
         return res
+
+    def geom_bottom(self, g: int) -> float:
+        """World z of the lowest point of geom g (call after kinematics)."""
+        m, d = self.m, self.d
+        c, R, ty = self.d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3), m.geom_type[g]
+        s = m.geom_size[g]
+        if ty == mujoco.mjtGeom.mjGEOM_CAPSULE:
+            return min(c[2] + s[1] * R[2, 2], c[2] - s[1] * R[2, 2]) - s[0]
+        if ty == mujoco.mjtGeom.mjGEOM_SPHERE:
+            return c[2] - s[0]
+        if ty == mujoco.mjtGeom.mjGEOM_BOX:
+            return c[2] - abs(R[2]) @ s
+        if ty == mujoco.mjtGeom.mjGEOM_MESH:
+            mid = m.geom_dataid[g]
+            v = m.mesh_vert[m.mesh_vertadr[mid]:m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+            return c[2] + (v @ R[2]).min()
+        return c[2] - m.geom_rbound[g]

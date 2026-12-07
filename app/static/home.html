@@ -132,7 +132,7 @@ footer{color:var(--mut);font-size:13px;padding:32px 0;border-top:1px solid var(-
 <p class="lead">A clip that can't be tracked wastes RL training hours, and on hardware it can damage the robot. We put a fast, deterministic gate in front of training.</p>
 <div class="grid">
 <div class="card"><span class="num">01</span><h3>Send clips + robot</h3><p>SMPL joints from mocap or video (GVHMR, WHAM), or robot trajectories you already have (qpos, e.g. GMR output). Plus your MJCF.</p></div>
-<div class="card"><span class="num">02</span><h3>Retarget + check</h3><p>Limit-aware IK with planted-foot locking, then six physics checks per frame in MuJoCo. About a second per clip on a CPU.</p></div>
+<div class="card"><span class="num">02</span><h3>Retarget + check</h3><p>Limit-aware IK with planted-foot locking, then six physics checks per frame in MuJoCo. About 5 seconds per clip on a laptop CPU, no GPU.</p></div>
 <div class="card"><span class="num">03</span><h3>Triage, not scrubbing</h3><p>Pass/fail per clip, the exact frames that fail and why. Keep the good clips, fix or drop the rest, and run it in CI on every new batch.</p></div>
 </div>
 <h3 style="margin:48px 0 16px">Six checks on every frame</h3>
@@ -171,7 +171,7 @@ tree_pose          <span class="g">PASS</span>
 </div>
 <div class="stats">
 <div class="stat"><b>6</b><span>checks per frame</span></div>
-<div class="stat"><b>~1 s</b><span>per clip on a laptop CPU</span></div>
+<div class="stat"><b>~5 s</b><span>per clip on a laptop CPU, no GPU</span></div>
 <div class="stat"><b>0</b><span>clips uploaded: runs on your machine</span></div>
 <div class="stat"><b>MIT</b><span>open source</span></div>
 </div>
