@@ -169,10 +169,24 @@ class Retargeter:
         if len(H) >= 9:
             H = savgol_filter(H, 9, 2, axis=0)            # remove pose-estimator jitter
         contact = self.human_contacts(H, fps)
+        # touch down a little early: the foot stops moving sideways while it is still above
+        # the floor, instead of skidding in during the last centimetres of the swing
+        early = contact.copy()
+        for k in range(2):
+            starts = np.flatnonzero(contact[1:, k] & ~contact[:-1, k]) + 1
+            for st in starts:
+                early[max(0, st - 2):st, k] = True
+        contact = early
         # static CoM-over-feet balance only makes sense when the body is not travelling;
         # in walking the CoM legitimately leaves the stance foot (dynamic balance, ZMP)
         pv = np.r_[0, np.linalg.norm(np.diff(H[:, SMPL["pelvis"], :2], axis=0), axis=1) * fps]
         static = pv < 0.25
+        # floor poses (pushup, plank, crawling): the body is horizontal, feet rest on toes, so the
+        # standing-foot model (flat sole at ankle height) is wrong. Release the feet and rely on the
+        # generic floor non-penetration term instead.
+        tilt = H[:, SMPL["spine3"], 2] - H[:, SMPL["pelvis"], 2]
+        prone = tilt < 0.12
+        contact = contact & ~prone[:, None]
         human_pelvis_h = np.median(H[:, SMPL["pelvis"], 2])
         s = self.robot_pelvis_h / human_pelvis_h
         m, d, nv = self.m, self.d, self.m.nv
@@ -189,6 +203,14 @@ class Retargeter:
             tgt = self._targets(H[t], s)
             if t == 0:
                 q[:3] = tgt[self.t.root_body]
+                # start from the human's body orientation (prone, kneeling, ...), not standing upright
+                z = H[0, SMPL["spine3"]] - H[0, SMPL["pelvis"]]
+                z /= np.linalg.norm(z) + 1e-9
+                y = H[0, SMPL["l_hip"]] - H[0, SMPL["r_hip"]]
+                y -= z * (y @ z)
+                y /= np.linalg.norm(y) + 1e-9
+                Rm = np.stack([np.cross(y, z), y, z], 1)
+                mujoco.mju_mat2Quat(q[3:7], Rm.flatten())
             # re-anchor: a robot stride is not a scaled human stride, so express the body relative
             # to the foot that has been planted longest instead of to the human's world position
             held = [k for k in range(2) if lock[k] is not None and contact[t, k]]
@@ -214,7 +236,7 @@ class Retargeter:
                     lock[k] = None
                     tgt[fb][2] = max(tgt[fb][2], self.ankle_h[k] + 0.03)   # swing-foot clearance
             q_prev = q.copy()
-            for _ in range(iters):
+            for _ in range(iters * 8 if t == 0 else iters):
                 d.qpos[:] = q
                 mujoco.mj_fwdPosition(m, d)
                 A = self.t.posture_reg * np.eye(nv)
@@ -246,8 +268,15 @@ class Retargeter:
                     A += 25.0 * Jxy.T @ Jxy
                     b += 25.0 * Jxy.T @ e
                 for c in d.contact[:d.ncon]:
-                    if c.dist > 0.02 or c.geom1 in self.floor_g or c.geom2 in self.floor_g \
-                            or frozenset((c.geom1, c.geom2)) in self.rest_pairs:
+                    fl = c.geom1 in self.floor_g or c.geom2 in self.floor_g
+                    if fl and c.dist < 0:      # any body part below the floor (hands, knees, feet): push it up
+                        body = m.geom_bodyid[c.geom2 if c.geom1 in self.floor_g else c.geom1]
+                        mujoco.mj_jac(m, d, Jc1, None, c.pos, body)
+                        jz = Jc1[2]
+                        A += 80.0 * np.outer(jz, jz)
+                        b += 80.0 * jz * (-c.dist)
+                        continue
+                    if c.dist > 0.02 or fl or frozenset((c.geom1, c.geom2)) in self.rest_pairs:
                         continue
                     n = c.frame[:3]
                     mujoco.mj_jac(m, d, Jc1, None, c.pos, m.geom_bodyid[c.geom1])
@@ -272,10 +301,34 @@ class Retargeter:
             if t > 0:
                 q[self.qadr] = q_prev[self.qadr] + np.clip(q[self.qadr] - q_prev[self.qadr], -max_step, max_step)
             out[t] = q
-        # ground the clip: soles of planted feet sit on z=0
+        # ground the clip: soles of planted feet sit on z=0; floor poses rest on their lowest body part
         fh = self.foot_heights(out)
-        out[:, 2] -= np.median(fh[contact]) if contact.any() else np.percentile(fh.min(1), 5)
+        if prone.mean() > 0.3:
+            low = np.array([self.lowest_point(q) for q in out])
+            out[:, 2] -= np.percentile(low, 10)
+        else:
+            out[:, 2] -= np.median(fh[contact]) if contact.any() else np.percentile(fh.min(1), 5)
         return out
+
+    def lowest_point(self, q: np.ndarray) -> float:
+        """Lowest point of any collision geom (approximate, via bounding spheres for non-capsules)."""
+        m, d = self.m, self.d
+        d.qpos[:] = q
+        mujoco.mj_kinematics(m, d)
+        low = np.inf
+        for g in range(m.ngeom):
+            if not m.geom_contype[g] or g in self.floor_g:
+                continue
+            c = d.geom_xpos[g]
+            if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_CAPSULE:
+                ax, (r, hl) = d.geom_xmat[g].reshape(3, 3)[:, 2], m.geom_size[g][:2]
+                z = min(c[2] + hl * ax[2], c[2] - hl * ax[2]) - r
+            elif m.geom_type[g] == mujoco.mjtGeom.mjGEOM_SPHERE:
+                z = c[2] - m.geom_size[g][0]
+            else:
+                z = c[2] - m.geom_rbound[g]
+            low = min(low, z)
+        return low
 
     def foot_heights(self, Q: np.ndarray) -> np.ndarray:
         """(T,2) lowest collision point of each foot, metres above z=0."""

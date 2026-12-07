@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Puppet } from './avatar.js';
 
 const LABEL = {
   joint_limit_violations: 'Joint limits', max_joint_speed_ratio: 'Joint speed',
@@ -8,66 +11,84 @@ const LABEL = {
 };
 const UNIT = { max_floor_penetration_cm: 'cm', max_self_penetration_cm: 'cm', max_foot_slide_cm_per_s: 'cm/s' };
 const HB = [[0,1],[0,2],[0,3],[1,4],[2,5],[3,6],[4,7],[5,8],[6,9],[7,10],[8,11],[9,12],[9,13],[9,14],[12,15],[13,16],[14,17],[16,18],[17,19],[18,20],[19,21]];
-const FLAGTXT = { 1: 'foot sliding', 2: 'foot through floor', 4: 'self-collision' };
+const FLAGTXT = { 1: 'foot sliding', 2: 'body through floor', 4: 'self-collision' };
+const BLAME = {
+  source: 'the input motion itself fails its own balance or foot-contact check. Fix or recapture the source clip.',
+  retarget: 'the input motion is fine; the failure comes from mapping it onto this robot. Adjust retargeting or drop the clip.',
+};
 
 const host = document.getElementById('viewer');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
 host.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-const cam = new THREE.PerspectiveCamera(35, 1, 0.05, 100);
-cam.position.set(0, 1.5, 4.6);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.6;
+const cam = new THREE.PerspectiveCamera(32, 1, 0.05, 100);
+cam.position.set(0.4, 1.35, 4.4);
 const ctl = new OrbitControls(cam, renderer.domElement);
-ctl.target.set(0, 0.75, 0); ctl.enableDamping = true; ctl.enableZoom = false; ctl.autoRotate = true; ctl.autoRotateSpeed = 0.6;
-scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x1a1a24, 1.4));
-const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 4, 3); scene.add(key);
-const grid = new THREE.GridHelper(8, 32, 0x3a3f55, 0x22252f); scene.add(grid);
+ctl.target.set(0, 0.8, 0); ctl.enableDamping = true; ctl.enableZoom = false; ctl.autoRotate = true; ctl.autoRotateSpeed = 0.5;
+scene.add(new THREE.HemisphereLight(0xcfdcff, 0x14141c, 1.3));
+const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(2.5, 5, 3); key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 }); scene.add(key);
+const rim = new THREE.DirectionalLight(0x9db4ff, 1.2); rim.position.set(-3, 2, -3); scene.add(rim);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(4, 64), new THREE.ShadowMaterial({ opacity: 0.35 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(8, 32, 0x3a3f55, 0x1c1f29); grid.position.y = 0.001; scene.add(grid);
 
-const v = (p, ox) => new THREE.Vector3(p[0] + ox, p[2], -p[1]);   // MuJoCo Z-up -> three Y-up
-
-function rig(color, nb, njoint, radius) {
-  const g = new THREE.Group(); scene.add(g);
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.25 });
-  const bones = Array.from({ length: nb }, () => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 1, 10), mat); g.add(m); return m;
-  });
-  const joints = Array.from({ length: njoint }, () => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.35, 12, 10), mat); g.add(m); return m;
-  });
-  return { g, mat, bones, joints, base: new THREE.Color(color) };
+// ---- robot: real Unitree G1 meshes, posed with MuJoCo body transforms ----
+const zup = new THREE.Group(); zup.rotation.x = -Math.PI / 2; zup.position.x = 0.7; scene.add(zup);
+const robotMat = new THREE.MeshStandardMaterial({ color: 0xe4e6ee, roughness: 0.35, metalness: 0.15 });
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2e38, roughness: 0.45, metalness: 0.2 });
+const badMat = new THREE.MeshStandardMaterial({ color: 0xff4d5e, roughness: 0.4, metalness: 0.3, emissive: 0x5a0010 });
+let bodyNodes = [], robotMeshes = [];
+async function buildRobot() {
+  const [gltf, geoms] = await Promise.all([new GLTFLoader().loadAsync('qa-demo/g1.glb'), (await fetch('qa-demo/g1_geoms.json')).json()]);
+  const lib = {}; gltf.scene.traverse(o => { if (o.isMesh) { if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); lib[o.name] = o.geometry; } });
+  const nb = Math.max(...geoms.map(g => g.body)) + 1;
+  bodyNodes = Array.from({ length: nb }, () => { const g = new THREE.Group(); zup.add(g); return g; });
+  for (const g of geoms) {
+    const geo = lib[g.mesh]; if (!geo) continue;
+    const dark = g.rgba[0] < 0.3;
+    const mesh = new THREE.Mesh(geo, dark ? darkMat : robotMat);
+    mesh.position.fromArray(g.pos);
+    mesh.quaternion.set(g.quat[1], g.quat[2], g.quat[3], g.quat[0]);
+    mesh.castShadow = true; mesh.userData.dark = dark;
+    bodyNodes[g.body].add(mesh); robotMeshes.push(mesh);
+  }
 }
-const up = new THREE.Vector3(0, 1, 0);
-function pose(r, pts, pairs) {
-  pts.forEach((p, i) => r.joints[i] && r.joints[i].position.copy(p));
-  pairs.forEach(([a, b], i) => {
-    const m = r.bones[i], d = new THREE.Vector3().subVectors(pts[b], pts[a]);
-    const L = d.length(); m.visible = L > 1e-4;
-    m.position.copy(pts[a]).addScaledVector(d, 0.5);
-    m.scale.set(1, L, 1);
-    m.quaternion.setFromUnitVectors(up, d.normalize());
-  });
-}
 
-let D = null, human = null, robot = null, t0 = performance.now(), paused = false;
+// ---- human: VRM character playing the same clip, or the exact skeleton the checker saw ----
+const puppet = new Puppet(scene);
+puppet.inPlace = true; puppet.root.position.x = -0.7;
+const skel = new THREE.Group(); scene.add(skel); skel.visible = false;
+const skMat = new THREE.MeshStandardMaterial({ color: 0x7c9cff, roughness: 0.4 });
+const skBones = HB.map(() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 8), skMat); skel.add(m); return m; });
+const upv = new THREE.Vector3(0, 1, 0);
+let motion = null, D = null, t0 = performance.now(), mode = 'character';
 const ui = {
-  chips: document.getElementById('chips'), verdict: document.getElementById('verdict'),
+  chips: document.getElementById('chips'), verdict: document.getElementById('verdict'), blame: document.getElementById('blame'),
   metrics: document.getElementById('metrics'), bar: document.getElementById('timeline'),
-  head: document.getElementById('playhead'), alert: document.getElementById('alert'),
+  head: document.getElementById('playhead'), alert: document.getElementById('alert'), load: document.getElementById('loading'),
 };
 
-function clearRig(r) { if (r) scene.remove(r.g); }
 async function load(clip) {
-  D = await (await fetch(`qa-demo/${clip}.json`)).json();
-  clearRig(human); clearRig(robot);
-  human = rig(0x7c9cff, HB.length, 22, 0.022);
-  robot = rig(0xe8eaf2, D.bones.length, D.robot_pos[0].length, 0.03);
+  ui.load.classList.add('show');
+  const [d, mot] = await Promise.all([fetch(`qa-demo/${clip}.json`).then(r => r.json()),
+    fetch(`api/motion/${clip}.json`).then(r => r.ok ? r.json() : null).catch(() => null)]);
+  D = d; motion = mot;
+  if (motion) puppet.play(motion, { loop: true, snap: true });
   t0 = performance.now();
   [...ui.chips.children].forEach(c => c.classList.toggle('on', c.dataset.clip === clip));
   ui.verdict.className = 'verdict ' + (D.passed ? 'ok' : 'bad');
   ui.verdict.textContent = D.passed ? 'PASS: safe to train on' : `FAIL: ${D.failed.length} check${D.failed.length > 1 ? 's' : ''} failed`;
+  ui.blame.innerHTML = D.passed ? '' : `<b>Root cause: ${D.blame === 'source' ? 'input motion' : 'retargeting'}</b>: ${BLAME[D.blame] || ''}`;
+  ui.blame.style.display = D.passed ? 'none' : 'block';
   ui.metrics.innerHTML = Object.keys(LABEL).map(k => {
-    const val = D.metrics[k], lim = D.limits[k], bad = D.failed.includes(k);
-    const isMin = k.startsWith('min_');
+    const val = D.metrics[k], lim = D.limits[k], bad = D.failed.includes(k), isMin = k.startsWith('min_');
     const frac = isMin ? Math.min(1, val) : Math.min(1, lim ? val / (lim * 2) : (val > 0 ? 1 : 0));
     const shown = k === 'min_zmp_support_ratio' ? `${Math.round(val * 100)}% of frames` :
       k === 'max_joint_speed_ratio' ? `${Math.round(val * 100)}% of limit` :
@@ -80,22 +101,33 @@ async function load(clip) {
   const n = D.flags.length;
   ui.bar.querySelectorAll('.mark').forEach(e => e.remove());
   D.flags.forEach((f, i) => { if (f) { const e = document.createElement('div'); e.className = 'mark'; e.style.left = `${(i / n) * 100}%`; e.style.width = `${100 / n + 0.2}%`; ui.bar.appendChild(e); } });
+  ui.load.classList.remove('show');
 }
 
 function frame() {
   requestAnimationFrame(frame);
   const W = host.clientWidth, H = host.clientHeight;
-  if (renderer.domElement.width !== Math.floor(W * renderer.getPixelRatio())) { renderer.setSize(W, H); cam.aspect = W / H; cam.position.setLength(W < 600 ? 6.2 : 4.8); cam.updateProjectionMatrix(); }
+  if (renderer.domElement.width !== Math.floor(W * renderer.getPixelRatio())) {
+    renderer.setSize(W, H); cam.aspect = W / H; cam.position.setLength(W < 600 ? 6.2 : 4.6); cam.updateProjectionMatrix();
+  }
   ctl.update();
-  if (D) {
-    const n = D.flags.length;
-    const t = paused ? (D._t ?? 0) : Math.floor(((performance.now() - t0) / 1000) * D.fps) % n;
-    D._t = t;
-    const hr = D.human[t][0], rr = D.robot_pos[t][0];   // in-place: follow each pelvis
-    pose(human, D.human[t].map(p => v([p[0] - hr[0], p[1] - hr[1], p[2]], -0.75)), HB);
-    pose(robot, D.robot_pos[t].map(p => v([p[0] - rr[0], p[1] - rr[1], p[2]], 0.75)), D.bones);
+  if (D && bodyNodes.length) {
+    const n = D.flags.length, t = Math.floor(((performance.now() - t0) / 1000) * D.fps) % n;
+    const P = D.robot_pos[t], Qt = D.robot_quat[t], r0 = P[0];
+    for (let i = 0; i < bodyNodes.length && i < P.length; i++) {
+      bodyNodes[i].position.set(P[i][0] - r0[0], P[i][1] - r0[1], P[i][2]);
+      bodyNodes[i].quaternion.set(Qt[i][1], Qt[i][2], Qt[i][3], Qt[i][0]);
+    }
     const f = D.flags[t];
-    robot.mat.color.copy(f ? new THREE.Color(0xff4d5e) : robot.base);
+    for (const m of robotMeshes) m.material = f ? badMat : (m.userData.dark ? darkMat : robotMat);
+    if (motion && puppet.vrm) { puppet.t = t / D.fps; puppet.update(0); puppet.vrm.scene.visible = mode === 'character'; }
+    skel.visible = mode === 'skeleton' || !motion || !puppet.vrm;
+    if (skel.visible) {
+      const h = D.human[t], h0 = h[0];
+      const pts = h.map(p => new THREE.Vector3(p[0] - h0[0] - 0.7, p[2], -(p[1] - h0[1])));
+      HB.forEach(([a, b], i) => { const m = skBones[i], dv = new THREE.Vector3().subVectors(pts[b], pts[a]), L = dv.length();
+        m.position.copy(pts[a]).addScaledVector(dv, 0.5); m.scale.set(1, L, 1); m.quaternion.setFromUnitVectors(upv, dv.normalize()); });
+    }
     ui.head.style.left = `${(t / n) * 100}%`;
     ui.alert.textContent = f ? Object.entries(FLAGTXT).filter(([b]) => f & b).map(([, s]) => s).join(' + ') : '';
     ui.alert.classList.toggle('show', !!f);
@@ -103,14 +135,19 @@ function frame() {
   renderer.render(scene, cam);
 }
 
-const idx = await (await fetch('qa-demo/index.json')).json();
+const idx = await fetch('qa-demo/index.json').then(r => r.json());
 ui.chips.innerHTML = idx.map(c => `<button data-clip="${c.clip}"><span class="dot ${c.passed ? 'ok' : 'bad'}"></span>${c.clip.replace('_', ' ')}</button>`).join('');
 ui.chips.addEventListener('click', e => { const b = e.target.closest('button'); if (b) load(b.dataset.clip); });
 ui.bar.addEventListener('click', e => {
   if (!D) return; const r = ui.bar.getBoundingClientRect();
-  const t = Math.floor(((e.clientX - r.left) / r.width) * D.flags.length);
-  t0 = performance.now() - (t / D.fps) * 1000;
+  t0 = performance.now() - (((e.clientX - r.left) / r.width) * D.flags.length / D.fps) * 1000;
 });
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+  mode = b.dataset.mode; document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
+}));
 host.addEventListener('pointerdown', () => { ctl.autoRotate = false; });
+const avatars = await fetch('api/avatars.json').then(r => r.json()).catch(() => []);
+await buildRobot();
 await load(idx.find(c => !c.passed)?.clip || idx[0].clip);
 frame();
+if (avatars[0]) puppet.load(avatars[0].url.replace(/^\//, '')).then(() => motion && puppet.play(motion, { loop: true, snap: true })).catch(() => null);

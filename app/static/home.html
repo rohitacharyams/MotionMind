@@ -10,7 +10,8 @@
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"
 } }
 </script>
 <style>
@@ -38,10 +39,15 @@ h1 em{font-style:normal;background:linear-gradient(90deg,var(--acc),var(--acc2))
 /* demo */
 .demo{display:grid;grid-template-columns:1fr 340px;gap:0;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--panel);margin-top:34px;box-shadow:0 30px 80px #0008}
 @media(max-width:900px){.demo{grid-template-columns:1fr}}
-.stage{position:relative;min-height:460px;background:radial-gradient(circle at 50% 30%,#151a2a,#0a0b10 70%)}
+.stage{position:relative;min-height:540px;background:radial-gradient(circle at 50% 30%,#151a2a,#0a0b10 70%)}
+.modes{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);display:flex;gap:4px;background:#000a;border:1px solid var(--line);border-radius:9px;padding:3px}
+.modes button{background:none;border:0;color:var(--mut);font:500 12.5px Inter;padding:5px 11px;border-radius:6px;cursor:pointer}.modes button.on{background:var(--panel2);color:var(--fg)}
+#loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--mut);font:500 13px var(--mono);opacity:0;transition:opacity .2s;pointer-events:none}#loading.show{opacity:1}
+#blame{font-size:13px;color:#ffc2c8;background:#ff4d5e12;border:1px solid #ff4d5e33;border-radius:10px;padding:10px 12px;line-height:1.45}#blame b{color:#fff}
 #viewer{position:absolute;inset:0}#viewer canvas{display:block;width:100%;height:100%;cursor:grab}
 .tag{position:absolute;top:14px;font:500 12px var(--mono);color:var(--mut);background:#0009;border:1px solid var(--line);padding:4px 9px;border-radius:6px}
 .tag.l{left:14px}.tag.r{right:14px}.tag i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+@media(max-width:600px){.tag{font-size:10.5px;padding:3px 6px}.tag.l{left:8px}.tag.r{right:8px;max-width:48%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stage{min-height:420px}}
 #alert{position:absolute;left:50%;top:56px;transform:translateX(-50%);background:var(--bad);color:#fff;font:600 13px var(--mono);padding:6px 12px;border-radius:8px;opacity:0;transition:opacity .12s;text-transform:uppercase;letter-spacing:.5px}
 #alert.show{opacity:1}
 .tl{position:absolute;left:16px;right:16px;bottom:14px}
@@ -99,20 +105,21 @@ footer{color:var(--mut);font-size:13px;padding:32px 0;border-top:1px solid var(-
 <header class="hero"><div class="wrap">
 <span class="pill"><b>&#9679;</b> Open source &middot; MuJoCo &middot; Unitree G1 today, any MJCF robot</span>
 <h1>Find the motion your humanoid <em>can't execute</em>, before you train on it.</h1>
-<p class="sub">Human mocap and video-extracted motion looks fine in a viewer. On a robot it slips, sinks into the floor, hits itself or tips over. MotionMind retargets every clip to your robot and checks it in physics, frame by frame.</p>
+<p class="sub">Human mocap and video-extracted motion looks fine in a viewer. On a robot it slips, sinks into the floor, hits itself or tips over. MotionMind retargets every clip to your robot, checks it in physics frame by frame, and tells you whether the problem is your input motion or the retargeting.</p>
 <a class="btn pri" href="#contact">Get a free QA report on 20 clips</a><a class="btn sec" href="robot-qa.html">See a full batch report</a>
 
 <div class="demo" id="demo">
   <div class="stage">
     <div id="viewer"></div>
     <span class="tag l"><i style="background:#7c9cff"></i>human input</span>
-    <span class="tag r"><i style="background:#e8eaf2"></i>Unitree G1, retargeted</span>
-    <div id="alert"></div>
+    <span class="tag r"><i style="background:#e8eaf2"></i>Unitree G1 (real model), retargeted</span>
+    <div id="alert"></div><div id="loading">loading clip&hellip;</div>
+    <div class="modes"><button data-mode="character" class="on">Character</button><button data-mode="skeleton">Checker input</button></div>
     <div class="tl"><div id="timeline"><div id="playhead"></div></div><small><span>red = frames the checker flags</span><span>drag to orbit &middot; click timeline to seek</span></small></div>
   </div>
   <aside class="side">
     <h4>Pick a clip</h4><div id="chips"></div>
-    <div id="verdict" class="verdict"></div>
+    <div id="verdict" class="verdict"></div><div id="blame" style="display:none"></div>
     <h4>Physics checks</h4><div id="metrics"></div>
   </aside>
 </div>

@@ -17,10 +17,10 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from src.robot.gate import PLANTED_M, check  # noqa: E402
+from src.robot.gate import PLANTED_M, check, diagnose, source_check  # noqa: E402
 from src.robot.retarget import TARGETS, Retargeter, human_to_zup, load_joints  # noqa: E402
 
-CLIPS = ["squat", "tree_pose", "tennis_serve", "walk", "lunge", "pushup"]
+CLIPS = ["squat", "tree_pose", "jab", "tennis_serve", "walk", "lunge", "pushup"]
 SRC = ROOT / "data/gpu_runs/library/library"
 OUT = ROOT / "app/static/qa-demo"
 
@@ -39,14 +39,17 @@ def main() -> None:
         J, fps = load_joints(SRC / f"{clip}.npz")
         Q = rt.solve(J, fps)
         g = check(rt, Q, fps)
+        src = source_check(J, fps)
+        blame = diagnose(g, src)
         H = human_to_zup(J)
         H[..., :2] -= H[0, 0, :2]
         feet = rt.foot_heights(Q)
-        R, flags, prev = [], [], None
+        R, RQ, flags, prev = [], [], [], None
         for t, q in enumerate(Q):
             d.qpos[:] = q
             mujoco.mj_forward(m, d)
             R.append(np.round(d.xpos[bodies], 3).tolist())
+            RQ.append(np.round(d.xquat[bodies], 4).tolist())
             xy = np.array([d.xpos[b][:2] for b in rt.foot_ids])
             f = 0
             if prev is not None:
@@ -65,10 +68,11 @@ def main() -> None:
             flags.append(f)
         data = dict(clip=clip, fps=fps, robot=g["robot"], passed=g["passed"], failed=g["failed"],
                     metrics={k: float(v) for k, v in g["metrics"].items()}, limits=g["limits"],
-                    human=np.round(H, 3).tolist(), robot_pos=R, bones=bones, flags=flags)
+                    human=np.round(H, 3).tolist(), robot_pos=R, robot_quat=RQ, bones=bones, flags=flags,
+                    source=src, blame=blame)
         (OUT / f"{clip}.json").write_text(json.dumps(data, separators=(",", ":")))
-        index.append(dict(clip=clip, passed=g["passed"], failed=g["failed"]))
-        print(clip, "PASS" if g["passed"] else "FAIL", g["failed"], flush=True)
+        index.append(dict(clip=clip, passed=g["passed"], failed=g["failed"], blame=blame))
+        print(clip, "PASS" if g["passed"] else "FAIL", g["failed"], blame, src, flush=True)
     (OUT / "index.json").write_text(json.dumps(index))
 
 
