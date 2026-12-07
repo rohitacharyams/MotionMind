@@ -1,0 +1,222 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MotionMind: physics QA for humanoid motion data</title>
+<meta name="description" content="Find the motion clips your humanoid can't execute before you train on them. Retargeting + MuJoCo physics checks for every clip, with frame-level failures.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+} }
+</script>
+<style>
+:root{--bg:#07080c;--panel:#0e1017;--panel2:#131622;--fg:#eef0f6;--mut:#8f95a8;--line:#1f2331;--acc:#7c9cff;--acc2:#a78bfa;--ok:#34d399;--bad:#ff4d5e;--mono:'JetBrains Mono',ui-monospace,monospace}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;z-index:10;backdrop-filter:blur(12px);background:#07080ccc;border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;justify-content:space-between;align-items:center;height:62px}
+.logo{font-weight:800;letter-spacing:-.3px;display:flex;gap:9px;align-items:center;text-decoration:none}
+.logo i{width:22px;height:22px;border-radius:6px;background:conic-gradient(from 200deg,var(--acc),var(--acc2),var(--ok),var(--acc))}
+nav .links a{margin-left:26px;text-decoration:none;color:var(--mut);font-size:14.5px}nav .links a:hover{color:var(--fg)}
+nav .links a.cta{color:#000;background:var(--fg);padding:8px 14px;border-radius:8px;font-weight:600}
+nav .links{white-space:nowrap}
+@media(max-width:820px){nav .links a:not(.cta){display:none}}
+.hero{position:relative;padding:36px 0 28px;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:-200px 0 auto 0;height:600px;background:radial-gradient(600px 300px at 30% 30%,#7c9cff22,transparent),radial-gradient(500px 260px at 75% 20%,#a78bfa1f,transparent);pointer-events:none}
+.pill{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:5px 12px;background:var(--panel)}
+.pill b{color:var(--ok);font-weight:600}
+h1{font-size:clamp(34px,4.8vw,56px);line-height:1.03;letter-spacing:-2px;margin:18px 0 16px;max-width:900px}
+h1 em{font-style:normal;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{font-size:19px;color:var(--mut);max-width:700px;margin:0 0 28px}
+.btn{display:inline-block;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;margin:0 10px 10px 0;font-size:15px}
+.pri{background:var(--fg);color:#000}.sec{border:1px solid var(--line);background:var(--panel)}
+/* demo */
+.demo{display:grid;grid-template-columns:1fr 340px;gap:0;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--panel);margin-top:34px;box-shadow:0 30px 80px #0008}
+@media(max-width:900px){.demo{grid-template-columns:1fr}}
+.stage{position:relative;min-height:460px;background:radial-gradient(circle at 50% 30%,#151a2a,#0a0b10 70%)}
+#viewer{position:absolute;inset:0}#viewer canvas{display:block;width:100%;height:100%;cursor:grab}
+.tag{position:absolute;top:14px;font:500 12px var(--mono);color:var(--mut);background:#0009;border:1px solid var(--line);padding:4px 9px;border-radius:6px}
+.tag.l{left:14px}.tag.r{right:14px}.tag i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+#alert{position:absolute;left:50%;top:56px;transform:translateX(-50%);background:var(--bad);color:#fff;font:600 13px var(--mono);padding:6px 12px;border-radius:8px;opacity:0;transition:opacity .12s;text-transform:uppercase;letter-spacing:.5px}
+#alert.show{opacity:1}
+.tl{position:absolute;left:16px;right:16px;bottom:14px}
+#timeline{position:relative;height:10px;border-radius:5px;background:#ffffff14;cursor:pointer;overflow:hidden}
+#timeline .mark{position:absolute;top:0;bottom:0;background:var(--bad);opacity:.85}
+#playhead{position:absolute;top:-3px;width:2px;height:16px;background:#fff;border-radius:2px}
+.tl small{display:flex;justify-content:space-between;color:var(--mut);font-size:11.5px;margin-top:6px}
+.side{border-left:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:14px;background:var(--panel2)}
+@media(max-width:900px){.side{border-left:0;border-top:1px solid var(--line)}}
+.side h4{margin:0;font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:1px}
+#chips{display:flex;flex-wrap:wrap;gap:6px}
+#chips button{background:var(--panel);border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:6px 10px;font:500 13px Inter;cursor:pointer;text-transform:capitalize}
+#chips button.on{border-color:var(--acc);background:#7c9cff1a}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px}.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+.verdict{font-weight:700;padding:10px 12px;border-radius:10px;font-size:14.5px}.verdict.ok{background:#34d3991a;color:var(--ok)}.verdict.bad{background:#ff4d5e1a;color:var(--bad)}
+#metrics{display:flex;flex-direction:column;gap:11px}
+.m .mh{display:flex;justify-content:space-between;font-size:13px}.m .mh b{font:500 12.5px var(--mono)}
+.m.bad .mh b{color:var(--bad)}.m.ok .mh b{color:var(--ok)}
+.track{position:relative;height:5px;background:#ffffff12;border-radius:3px;margin:5px 0 2px}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}.m.ok .track i{background:var(--ok)}.m.bad .track i{background:var(--bad)}
+.track s{position:absolute;left:50%;top:-3px;width:1px;height:11px;background:#fff8}
+.m small{color:var(--mut);font-size:11px}
+/* sections */
+section{padding:84px 0;border-top:1px solid var(--line)}
+.kicker{font:500 12px var(--mono);color:var(--acc);text-transform:uppercase;letter-spacing:1.5px}
+h2{font-size:clamp(28px,3.4vw,40px);letter-spacing:-1px;margin:10px 0 12px;line-height:1.1}
+.lead{color:var(--mut);max-width:720px;margin:0 0 36px;font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+.card{border:1px solid var(--line);border-radius:14px;padding:22px;background:var(--panel)}
+.card h3{margin:8px 0 6px;font-size:17.5px}.card p{margin:0;color:var(--mut);font-size:15px}
+.num{font:500 12px var(--mono);color:var(--acc)}
+.checks .card{display:flex;gap:14px;align-items:flex-start;padding:18px}
+.checks svg{flex:none;margin-top:3px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.stat{border:1px solid var(--line);border-radius:14px;padding:22px;background:var(--panel)}
+.stat b{font-size:40px;letter-spacing:-1px;display:block}.stat span{color:var(--mut);font-size:14px}
+pre{background:#0b0d14;border:1px solid var(--line);border-radius:12px;padding:18px;font:13.5px/1.7 var(--mono);color:#c9cfe0;overflow:auto;margin:0}
+pre .c{color:#5d6480}pre .k{color:var(--acc2)}pre .g{color:var(--ok)}pre .r{color:var(--bad)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center}@media(max-width:900px){.two{grid-template-columns:1fr}}
+.price{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.price .card b{font-size:30px;display:block;margin:6px 0}.price .card.hl{border-color:var(--acc);background:linear-gradient(180deg,#7c9cff12,var(--panel))}
+.price ul{padding-left:18px;color:var(--mut);font-size:14.5px;margin:12px 0 0}
+form{display:grid;gap:10px;max-width:560px}
+input,select,textarea{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit}
+footer{color:var(--mut);font-size:13px;padding:32px 0;border-top:1px solid var(--line)}
+.tools a{text-decoration:none}.tools .card:hover{border-color:#343a50}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+<a class="logo" href="#"><i></i>MotionMind</a>
+<div class="links"><a href="#demo">Demo</a><a href="#how">How it works</a><a href="#games">Games</a><a href="#pilot">Pricing</a><a href="https://github.com/rohitacharyams/MotionMind">GitHub</a><a class="cta" href="#contact">Free pilot</a></div>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+<span class="pill"><b>&#9679;</b> Open source &middot; MuJoCo &middot; Unitree G1 today, any MJCF robot</span>
+<h1>Find the motion your humanoid <em>can't execute</em>, before you train on it.</h1>
+<p class="sub">Human mocap and video-extracted motion looks fine in a viewer. On a robot it slips, sinks into the floor, hits itself or tips over. MotionMind retargets every clip to your robot and checks it in physics, frame by frame.</p>
+<a class="btn pri" href="#contact">Get a free QA report on 20 clips</a><a class="btn sec" href="robot-qa.html">See a full batch report</a>
+
+<div class="demo" id="demo">
+  <div class="stage">
+    <div id="viewer"></div>
+    <span class="tag l"><i style="background:#7c9cff"></i>human input</span>
+    <span class="tag r"><i style="background:#e8eaf2"></i>Unitree G1, retargeted</span>
+    <div id="alert"></div>
+    <div class="tl"><div id="timeline"><div id="playhead"></div></div><small><span>red = frames the checker flags</span><span>drag to orbit &middot; click timeline to seek</span></small></div>
+  </div>
+  <aside class="side">
+    <h4>Pick a clip</h4><div id="chips"></div>
+    <div id="verdict" class="verdict"></div>
+    <h4>Physics checks</h4><div id="metrics"></div>
+  </aside>
+</div>
+<p style="color:var(--mut);font-size:13px;margin-top:10px">Live: every number above is computed by the open-source checker in MuJoCo, not hand-edited. Failing clips are shown as they are.</p>
+</div></header>
+
+<section id="how"><div class="wrap">
+<span class="kicker">How it works</span>
+<h2>Bad reference motion is the cheapest bug to catch and the most expensive to find late.</h2>
+<p class="lead">A clip that can't be tracked wastes RL training hours, and on hardware it can damage the robot. We put a fast, deterministic gate in front of training.</p>
+<div class="grid">
+<div class="card"><span class="num">01</span><h3>Send clips + robot</h3><p>SMPL joints from mocap or video (GVHMR, WHAM), or robot trajectories you already have (qpos, e.g. GMR output). Plus your MJCF.</p></div>
+<div class="card"><span class="num">02</span><h3>Retarget + check</h3><p>Limit-aware IK with planted-foot locking, then six physics checks per frame in MuJoCo. About a second per clip on a CPU.</p></div>
+<div class="card"><span class="num">03</span><h3>Triage, not scrubbing</h3><p>Pass/fail per clip, the exact frames that fail and why. Keep the good clips, fix or drop the rest, and run it in CI on every new batch.</p></div>
+</div>
+<h3 style="margin:48px 0 16px">Six checks on every frame</h3>
+<div class="grid checks">
+<div class="card"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7c9cff" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg><div><h3 style="margin:0">Joint limits</h3><p>Any joint past its mechanical range.</p></div></div>
+<div class="card"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7c9cff" stroke-width="2"><path d="M4 18 L10 10 L14 14 L20 6"/></svg><div><h3 style="margin:0">Joint speed</h3><p>Faster than the actuators can move.</p></div></div>
+<div class="card"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7c9cff" stroke-width="2"><path d="M3 16h18M8 16v4M16 16v4M9 8h6v8H9z"/></svg><div><h3 style="margin:0">Floor penetration</h3><p>Feet or body sinking into the ground.</p></div></div>
+<div class="card"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7c9cff" stroke-width="2"><circle cx="9" cy="12" r="5"/><circle cx="15" cy="12" r="5"/></svg><div><h3 style="margin:0">Self-collision</h3><p>Hands through hips, knees through knees.</p></div></div>
+<div class="card"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7c9cff" stroke-width="2"><path d="M3 18h18M6 14h6l3-3"/></svg><div><h3 style="margin:0">Foot sliding</h3><p>A planted foot moving: slips on a real floor.</p></div></div>
+<div class="card"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7c9cff" stroke-width="2"><path d="M12 3v12M6 21h12M8 15h8"/></svg><div><h3 style="margin:0">Balance (ZMP)</h3><p>Balance point leaves the feet, hands and knees in contact: the robot tips.</p></div></div>
+</div>
+</div></section>
+
+<section><div class="wrap two">
+<div>
+<span class="kicker">Drop-in</span>
+<h2>One command. Any MJCF robot.</h2>
+<p class="lead" style="margin-bottom:0">Runs locally, nothing leaves your machine. Point it at a folder of clips and get a JSON, CSV and a shareable HTML report. Fail the build when a batch regresses.</p>
+</div>
+<pre><span class="c"># check a folder of clips on the G1</span>
+<span class="k">$</span> python scripts/robot/qa_report.py --src clips/ --robot g1
+
+arm_circles        <span class="g">PASS</span>
+balance_one_leg    <span class="r">FAIL</span>  balance
+pushup             <span class="r">FAIL</span>  floor, self-collision, slide
+tree_pose          <span class="g">PASS</span>
+...
+<span class="c">-> report.html  report.csv  report.json</span></pre>
+</div></section>
+
+<section id="games"><div class="wrap two">
+<div>
+<span class="kicker">For game &amp; animation teams</span>
+<h2>Stop scrubbing every mocap clip by hand.</h2>
+<p class="lead" style="margin-bottom:0">Same checks, for your game rig. Drop in a folder of locomotion clips: we flag foot sliding, ground penetration and root drift by frame, so animators only open the clips that need fixing.</p>
+</div>
+<div class="stats">
+<div class="stat"><b>6</b><span>checks per frame</span></div>
+<div class="stat"><b>~1 s</b><span>per clip on a laptop CPU</span></div>
+<div class="stat"><b>0</b><span>clips uploaded: runs on your machine</span></div>
+<div class="stat"><b>MIT</b><span>open source</span></div>
+</div>
+</div></section>
+
+<section id="pilot"><div class="wrap">
+<span class="kicker">Pilot</span>
+<h2>Start free. Pay when it saves you time.</h2>
+<p class="lead">We're working with a small number of teams first.</p>
+<div class="price">
+<div class="card"><span class="num">Open source</span><b>Free</b><p>Run the checker yourself.</p><ul><li>G1 included, any MJCF</li><li>CLI + HTML reports</li><li>Community support on GitHub</li></ul></div>
+<div class="card hl"><span class="num">Pilot</span><b>Free &middot; 20 clips</b><p>We run it on your data and walk you through it.</p><ul><li>Your robot model set up</li><li>Per-clip report in 48 hours</li><li>A call on what to fix</li></ul></div>
+<div class="card"><span class="num">Team</span><b>Let's talk</b><p>For teams checking every new batch.</p><ul><li>CI integration</li><li>Custom checks and thresholds</li><li>Cleanup of failing clips</li></ul></div>
+</div>
+</div></section>
+
+<section id="contact"><div class="wrap two">
+<div>
+<span class="kicker">Contact</span>
+<h2>Send 20 clips. Get the report in 48 hours.</h2>
+<p class="lead">Tell us your robot or rig and clip format. We'll reply from a real person, usually the same day.</p>
+<p style="color:var(--mut)">Prefer GitHub? <a href="https://github.com/rohitacharyams/MotionMind/issues/new">Open an issue</a>.</p>
+</div>
+<form id="cf">
+<input name="name" placeholder="Your name" required>
+<input name="org" placeholder="Team / company">
+<select name="lane"><option>Humanoid / robot trajectories</option><option>Game / Unity animation clips</option><option>Something else</option></select>
+<textarea name="msg" rows="4" placeholder="Robot or rig, clip format, roughly how many clips" required></textarea>
+<button class="btn pri" style="border:0;cursor:pointer;margin:0">Send</button>
+<small style="color:var(--mut)">Opens your email app, addressed to embodiedaiofficial@gmail.com.</small>
+</form>
+</div></section>
+
+<section class="tools"><div class="wrap">
+<span class="kicker">Also from MotionMind</span>
+<h2>Open motion playgrounds</h2>
+<div class="grid">
+<a class="card" href="studio.html"><h3>Studio &rarr;</h3><p>Multi-character scenes, per-character motion timelines, interactions, video and GLB export.</p></a>
+<a class="card" href="village.html"><h3>Village &rarr;</h3><p>Autonomous characters with needs, friendships and jobs.</p></a>
+<a class="card" href="arena.html"><h3>Arena &rarr;</h3><p>Train a team and watch 3v3 AI battles.</p></a>
+</div>
+</div></section>
+
+<footer><div class="wrap">MotionMind &middot; <a href="https://github.com/rohitacharyams/MotionMind">github.com/rohitacharyams/MotionMind</a></div></footer>
+<script type="module" src="home.js"></script>
+<script>
+document.getElementById('cf').addEventListener('submit', e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const body = `Name: ${f.get('name')}\nTeam: ${f.get('org')}\nUse: ${f.get('lane')}\n\n${f.get('msg')}`;
+  location.href = 'mailto:embodiedaiofficial@gmail.com?subject=' + encodeURIComponent('MotionMind QA: ' + f.get('lane')) + '&body=' + encodeURIComponent(body);
+});
+</script>
+</body>
+</html>

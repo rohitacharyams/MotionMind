@@ -36,8 +36,14 @@ def build(out: Path) -> None:
     if out.exists():
         shutil.rmtree(out)
     shutil.copytree(ROOT / "app" / "static", out, ignore=shutil.ignore_patterns("coach.html", "quest*", "duel*", "app.js", "style.css"))
-    for page in ("index.html", "arena.html", "village.html"):
-        html = (out / page).read_text(encoding="utf-8")
+    # landing page becomes the site root; the editor moves to studio.html
+    (out / "index.html").replace(out / "studio.html")
+    (out / "home.html").replace(out / "index.html")
+    qa = ROOT / "dist" / "robot_qa" / "report.html"
+    if qa.exists():
+        shutil.copy2(qa, out / "robot-qa.html")
+    for page in ("studio.html", "arena.html", "village.html"):
+        html = (out / page).read_text(encoding="utf-8").replace('href="index.html">Studio', 'href="studio.html">Studio')
         (out / page).write_text(html.replace("<head>", '<head>\n<meta name="mm-static" content="1">', 1), encoding="utf-8")
     api = out / "api"; (api / "motion").mkdir(parents=True)
     avatars = c.get("/api/avatars").json()
