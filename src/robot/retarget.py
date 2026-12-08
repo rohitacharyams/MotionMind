@@ -34,6 +34,13 @@ class RobotTarget:
     limit_margin: float = 0.02             # rad kept away from hard stops
     posture_reg: float = 1e-3              # pulls toward the neutral pose
     max_stride: float = 0.45               # m, longest comfortable foot-to-foot distance
+    # solver knobs (the auto-fix loop in scripts/robot/autofix.py searches over these)
+    swing_clear: float = 0.05              # m, swing-foot ankle clearance above contact height
+    w_floor: float = 80.0                  # weight pushing any body part out of the floor
+    w_balance: float = 25.0                # weight pulling the CoM over planted feet (static phases)
+    w_smooth_joint: float = 0.1            # frame-to-frame joint smoothness
+    w_smooth_root: float = 2.0             # frame-to-frame pelvis smoothness
+    w_swing_level: float = 20.0            # keep the swing sole level
     extra: dict = field(default_factory=dict)
 
 
@@ -260,7 +267,7 @@ class Retargeter:
                         tgt[fb] = np.r_[last_lock[k][:2], self.ankle_h[k] + 0.05 * (3 - lift[k]) / 2]
                         lift[k] -= 1
                         continue
-                    tgt[fb][2] = max(tgt[fb][2], self.ankle_h[k] + 0.05)   # swing-foot clearance
+                    tgt[fb][2] = max(tgt[fb][2], self.ankle_h[k] + self.t.swing_clear)   # swing-foot clearance
             q_prev = q.copy()
             for _ in range(iters * 8 if t == 0 else iters):
                 d.qpos[:] = q
@@ -282,8 +289,8 @@ class Retargeter:
                     elif k >= 0 and not toe[t, k] and not prone[t] and d.xpos[bid][2] < self.ankle_h[k] + 0.12:
                         # swing: keep the sole near level so the toe/heel can't scrape the floor
                         ez = np.cross(d.xmat[bid].reshape(3, 3)[:, 2], up)
-                        A += 20.0 * Jr.T @ Jr
-                        b += 20.0 * Jr.T @ ez
+                        A += self.t.w_swing_level * Jr.T @ Jr
+                        b += self.t.w_swing_level * Jr.T @ ez
                     e = tgt[body] - d.xpos[bid]
                     A += w * Jp.T @ Jp
                     b += w * Jp.T @ e
@@ -298,16 +305,16 @@ class Retargeter:
                     e = np.r_[np.mean(planted, 0) - d.subtree_com[0][:2], 0.0]
                     Jxy = Jp.copy()
                     Jxy[2] = 0
-                    A += 25.0 * Jxy.T @ Jxy
-                    b += 25.0 * Jxy.T @ e
+                    A += self.t.w_balance * Jxy.T @ Jxy
+                    b += self.t.w_balance * Jxy.T @ e
                 for c in d.contact[:d.ncon]:
                     fl = c.geom1 in self.floor_g or c.geom2 in self.floor_g
                     if fl and c.dist < 0:      # any body part below the floor (hands, knees, feet): push it up
                         body = m.geom_bodyid[c.geom2 if c.geom1 in self.floor_g else c.geom1]
                         mujoco.mj_jac(m, d, Jc1, None, c.pos, body)
                         jz = Jc1[2]
-                        A += 80.0 * np.outer(jz, jz)
-                        b += 80.0 * jz * (-c.dist)
+                        A += self.t.w_floor * np.outer(jz, jz)
+                        b += self.t.w_floor * jz * (-c.dist)
                         continue
                     if c.dist > 0.02 or fl or frozenset((c.geom1, c.geom2)) in self.rest_pairs:
                         continue
@@ -319,14 +326,14 @@ class Retargeter:
                     b += 60.0 * jn * (0.02 - c.dist)
                 A += damping * np.eye(nv)
                 if t > 0:   # temporal smoothness: prefer the previous frame's solution (kills IK chatter)
-                    A[self.dadr, self.dadr] += 0.1
-                    b[self.dadr] += 0.1 * (q_prev[self.qadr] - q[self.qadr])
+                    A[self.dadr, self.dadr] += self.t.w_smooth_joint
+                    b[self.dadr] += self.t.w_smooth_joint * (q_prev[self.qadr] - q[self.qadr])
                     # root too: pelvis height/orientation must not chatter frame to frame
                     dr = np.zeros(6)
                     mujoco.mj_differentiatePos(m, dr_full := np.zeros(nv), 1.0, q, q_prev)
                     dr = dr_full[:6]
-                    A[np.arange(6), np.arange(6)] += 2.0
-                    b[:6] += 2.0 * dr
+                    A[np.arange(6), np.arange(6)] += self.t.w_smooth_root
+                    b[:6] += self.t.w_smooth_root * dr
                 dlo = np.full(nv, -np.inf)
                 dhi = np.full(nv, np.inf)
                 dlo[self.dadr] = self.lo - q[self.qadr]
