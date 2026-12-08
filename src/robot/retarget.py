@@ -56,6 +56,12 @@ G1 = RobotTarget(
 )
 TARGETS = {"g1": G1}
 
+# GMR's own G1 model (29 dof + toe links), used to check GMR output on the exact robot it was solved for
+_GMR_XML = ROOT / "tools/ext/GMR/assets/unitree_g1/g1_mocap_29dof.xml"
+if _GMR_XML.exists():
+    TARGETS["g1_gmr"] = RobotTarget(name="unitree_g1_29dof (GMR model)", mjcf=_GMR_XML, root_body="pelvis",
+                                    body_map=G1.body_map, foot_bodies=G1.foot_bodies)
+
 # Kimodo SOMA77 joint name for each SMPL-22 slot
 _SOMA_FOR_SMPL = ["Hips", "LeftLeg", "RightLeg", "Spine1", "LeftShin", "RightShin", "Spine2",
                   "LeftFoot", "RightFoot", "Chest", "LeftToeBase", "RightToeBase", "Neck1",

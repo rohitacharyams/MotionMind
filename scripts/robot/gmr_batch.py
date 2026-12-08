@@ -9,7 +9,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 from general_motion_retargeting import GeneralMotionRetargeting as GMR
-from general_motion_retargeting.utils.lafan1 import load_lafan1_file
+from general_motion_retargeting.utils.lafan1 import load_bvh_file
 
 SRC = ROOT / "tools/ext/lafan/bvh"
 OUT = ROOT / "dist/gmr_lafan"
@@ -23,11 +23,10 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name in CLIPS:
         f = next(SRC.rglob(f"{name}.bvh"))
-        frames, h = load_lafan1_file(str(f))
+        frames, h = load_bvh_file(str(f), format="lafan1")
         rt = GMR(src_human="bvh_lafan1", tgt_robot="unitree_g1", actual_human_height=h)
-        Q = np.array([rt.retarget(fr) for fr in frames])
-        # LAFAN1 is 30 fps; take the first WIN-frame window after a 1 s settle
-        Q = Q[30:30 + WIN]
+        # LAFAN1 is 30 fps; same 10 s window as our run (frames 30..330); GMR solves frame by frame
+        Q = np.array([rt.retarget(fr) for fr in frames[:30 + WIN]])[30:]
         np.savez_compressed(OUT / f"{name}.npz", qpos=Q.astype(np.float32), fps=np.float32(30), source="GMR " + f.name)
         print(name, Q.shape, flush=True)
 

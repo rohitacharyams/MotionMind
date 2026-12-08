@@ -86,7 +86,8 @@ async function load(clip) {
   ui.verdict.className = 'verdict ' + (D.passed ? 'ok' : 'bad');
   ui.verdict.textContent = D.passed ? 'PASS: safe to train on' : `FAIL: ${D.failed.length} check${D.failed.length > 1 ? 's' : ''} failed`;
   ui.blame.innerHTML = D.passed ? '' : `<b>Root cause: ${D.blame === 'source' ? 'input motion' : 'retargeting'}</b>: ${BLAME[D.blame] || ''}`;
-  ui.blame.style.display = D.passed ? 'none' : 'block';
+  // root-cause label hidden: the human-side balance estimate is not yet validated on real mocap
+  ui.blame.style.display = 'none';
   ui.metrics.innerHTML = Object.keys(LABEL).map(k => {
     const val = D.metrics[k], lim = D.limits[k], bad = D.failed.includes(k), isMin = k.startsWith('min_');
     const frac = isMin ? Math.min(1, val) : Math.min(1, lim ? val / (lim * 2) : (val > 0 ? 1 : 0));
