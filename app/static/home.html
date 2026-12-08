@@ -38,10 +38,10 @@ h1 em{font-style:normal;background:linear-gradient(90deg,var(--acc),var(--acc2))
 .pri{background:var(--fg);color:#000}.sec{border:1px solid var(--line);background:var(--panel)}
 /* demo */
 .demo{display:grid;grid-template-columns:1fr 340px;gap:0;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--panel);margin-top:34px;box-shadow:0 30px 80px #0008}
-@media(max-width:900px){.demo{grid-template-columns:1fr}}
-.stage{position:relative;min-height:540px;background:radial-gradient(circle at 50% 30%,#151a2a,#0a0b10 70%)}
+@media(max-width:900px){.demo{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;min-width:0;overflow:hidden;min-height:540px;background:radial-gradient(circle at 50% 30%,#151a2a,#0a0b10 70%)}
 .modes{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);display:flex;gap:4px;background:#000a;border:1px solid var(--line);border-radius:9px;padding:3px}
-.modes button{background:none;border:0;color:var(--mut);font:500 12.5px Inter;padding:5px 11px;border-radius:6px;cursor:pointer}.modes button.on{background:var(--panel2);color:var(--fg)}
+.modes button{white-space:nowrap;background:none;border:0;color:var(--mut);font:500 12.5px Inter;padding:5px 11px;border-radius:6px;cursor:pointer}.modes button.on{background:var(--panel2);color:var(--fg)}
 #loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--mut);font:500 13px var(--mono);opacity:0;transition:opacity .2s;pointer-events:none}#loading.show{opacity:1}
 #blame{font-size:13px;color:#ffc2c8;background:#ff4d5e12;border:1px solid #ff4d5e33;border-radius:10px;padding:10px 12px;line-height:1.45}#blame b{color:#fff}
 #viewer{position:absolute;inset:0}#viewer canvas{display:block;width:100%;height:100%;cursor:grab}
@@ -72,6 +72,42 @@ h1 em{font-style:normal;background:linear-gradient(90deg,var(--acc),var(--acc2))
 .m small{color:var(--mut);font-size:11px}
 /* sections */
 section{padding:84px 0;border-top:1px solid var(--line)}
+/* phone */
+@media(max-width:600px){
+  .wrap{padding:0 18px}
+  nav .wrap{height:56px}
+  .hero{padding:18px 0 12px}
+  .pill{font-size:11.5px;padding:4px 10px}
+  h1{font-size:31px;letter-spacing:-1px;margin:12px 0 10px}
+  .sub{font-size:15.5px;margin-bottom:18px;line-height:1.5}
+  .btn{display:block;text-align:center;margin:0 0 10px;padding:13px 16px}
+  .demo{margin-top:18px;border-radius:14px}
+  .stage{min-height:62vh}
+  .modes{bottom:46px}
+  .modes button{font-size:12px;padding:6px 10px}
+  .tl{left:10px;right:10px;bottom:10px}
+  .tl small{font-size:10.5px}
+  .tl small span:last-child{display:none}
+  .side{padding:14px;gap:12px}
+  #chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+  #chips button{flex:none}
+  #metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+  .m .mh{flex-direction:column;gap:2px}
+  section{padding:52px 0}
+  h2{font-size:26px}
+  .lead{font-size:15.5px;margin-bottom:22px}
+  .card{padding:18px}
+  .stat b{font-size:30px}
+  pre{font-size:12px;padding:14px}
+}
+/* motion editing section */
+.tlx{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:18px}
+.tlx .bar{position:relative;height:46px;border-radius:9px;background:#ffffff0d;display:flex;overflow:hidden}
+.tlx .seg{display:flex;align-items:center;justify-content:center;font:500 12.5px var(--mono);color:#dfe3f2;border-right:1px solid #0006}
+.tlx .seg.a{background:#7c9cff33;flex:3}.tlx .seg.b{background:linear-gradient(90deg,#7c9cff33,#a78bfa55);flex:1}.tlx .seg.c{background:#a78bfa40;flex:3}
+.tlx .cursor{position:absolute;top:-6px;bottom:-6px;left:43%;width:2px;background:#fff}
+.tlx .prompt{margin-top:14px;display:flex;gap:8px;align-items:center;background:#0b0d14;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:13.5px var(--mono);color:#c9cfe0}
+.tlx .prompt b{color:var(--acc2);font-weight:500}
 .kicker{font:500 12px var(--mono);color:var(--acc);text-transform:uppercase;letter-spacing:1.5px}
 h2{font-size:clamp(28px,3.4vw,40px);letter-spacing:-1px;margin:10px 0 12px;line-height:1.1}
 .lead{color:var(--mut);max-width:720px;margin:0 0 36px;font-size:17px}
@@ -99,7 +135,7 @@ footer{color:var(--mut);font-size:13px;padding:32px 0;border-top:1px solid var(-
 <body>
 <nav><div class="wrap">
 <a class="logo" href="#"><i></i>MotionMind</a>
-<div class="links"><a href="#demo">Demo</a><a href="#how">How it works</a><a href="#games">Games</a><a href="#pilot">Pricing</a><a href="https://github.com/rohitacharyams/MotionMind">GitHub</a><a class="cta" href="#contact">Free pilot</a></div>
+<div class="links"><a href="#demo">Demo</a><a href="#how">How it works</a><a href="#animate">Animation</a><a href="#pilot">Pricing</a><a href="https://github.com/rohitacharyams/MotionMind">GitHub</a><a class="cta" href="#contact">Free pilot</a></div>
 </div></nav>
 
 <header class="hero"><div class="wrap">
@@ -127,7 +163,21 @@ footer{color:var(--mut);font-size:13px;padding:32px 0;border-top:1px solid var(-
 </div></header>
 
 <section id="how"><div class="wrap">
-<span class="kicker">How it works</span>
+<span class="animate"><div class="wrap two">
+<div>
+<span class="kicker">For animators &middot; in development</span>
+<h2>Change the motion from any frame, with a prompt.</h2>
+<p class="lead" style="margin-bottom:0">Scrub to a frame, say what should happen next ("from here, stumble and catch yourself, then keep walking"), and MotionMind generates the new section and blends it in, keeping feet planted and contacts clean. The same physics checks run on every edit, so nothing slides or clips through the floor.</p>
+<p style="color:var(--mut);font-size:14px;margin-top:14px">We're building this with a few studios now. <a href="#contact">Tell us your pipeline</a> and we'll show you an early build.</p>
+</div>
+<div class="tlx">
+<div class="bar"><div class="seg a">walk</div><div class="seg b">blend</div><div class="seg c">stumble &rarr; recover</div><div class="cursor"></div></div>
+<div class="prompt"><b>@ 2.4 s</b> from here, stumble on the left foot, catch balance, keep walking</div>
+<p style="color:var(--mut);font-size:13px;margin:12px 0 0">Every edit re-checked: foot slide, floor contact, self-collision, balance.</p>
+</div>
+</div></section>
+
+<section id="kicker">How it works</span>
 <h2>Bad reference motion is the cheapest bug to catch and the most expensive to find late.</h2>
 <p class="lead">A clip that can't be tracked wastes RL training hours, and on hardware it can damage the robot. We put a fast, deterministic gate in front of training.</p>
 <div class="grid">
