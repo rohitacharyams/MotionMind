@@ -62,6 +62,12 @@ def build(out: Path) -> None:
     assert not bad, f"refusing: private files staged {bad}"
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file()) / 1e6
     print(f"static site: {out}  {len(motions)} motions, {len(avatars)} avatars, {size:.1f} MB")
+    # prompt-edit prototype + issue-agent reports (small JSON/npz files for a public preview)
+    pe = out / "prompt-edit"; pe.mkdir(exist_ok=True)
+    src_pe = ROOT / "dist" / "prompt_edit"
+    if src_pe.exists():
+        for p in src_pe.iterdir():
+            if p.is_file(): shutil.copy2(p, pe / p.name)
 
 
 def main() -> int:
