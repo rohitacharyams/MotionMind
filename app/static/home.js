@@ -40,10 +40,14 @@ floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 const grid = new THREE.GridHelper(8, 32, 0x3a3f55, 0x1c1f29); grid.position.y = 0.001; scene.add(grid);
 
 // ---- robot: real Unitree G1 meshes, posed with MuJoCo body transforms ----
-const zup = new THREE.Group(); zup.rotation.x = -Math.PI / 2; zup.position.x = 0.7; scene.add(zup);
-const robotMat = new THREE.MeshStandardMaterial({ color: 0xe4e6ee, roughness: 0.35, metalness: 0.15 });
-const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2e38, roughness: 0.45, metalness: 0.2 });
-const badMat = new THREE.MeshStandardMaterial({ color: 0xff4d5e, roughness: 0.4, metalness: 0.3, emissive: 0x5a0010 });
+// MuJoCo (x fwd, y left, z up) -> three, facing the camera: (y + lane, z, x)
+const LANE = 0.6;
+const yawG = new THREE.Group(); yawG.rotation.y = -Math.PI / 2; yawG.position.x = LANE; scene.add(yawG);
+const zup = new THREE.Group(); zup.rotation.x = -Math.PI / 2; yawG.add(zup);
+const mk = (o) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o });
+const robotMat = mk({ color: 0xe4e6ee, roughness: 0.35, metalness: 0.15 });
+const darkMat = mk({ color: 0x3a3f4b, roughness: 0.45, metalness: 0.2 });
+const badMat = mk({ color: 0xff4d5e, roughness: 0.4, metalness: 0.3, emissive: 0x5a0010 });
 let bodyNodes = [], robotMeshes = [];
 async function buildRobot() {
   const [gltf, geoms] = await Promise.all([new GLTFLoader().loadAsync('qa-demo/g1.glb'), (await fetch('qa-demo/g1_geoms.json')).json()]);
@@ -63,7 +67,7 @@ async function buildRobot() {
 
 // ---- human: VRM character playing the same clip, or the exact skeleton the checker saw ----
 const puppet = new Puppet(scene);
-puppet.inPlace = true; puppet.root.position.x = -0.7;
+puppet.inPlace = true;   // the VRM's root is moved along the checker's human pelvis path below
 const skel = new THREE.Group(); scene.add(skel); skel.visible = false;
 const skMat = new THREE.MeshStandardMaterial({ color: 0x7c9cff, roughness: 0.4 });
 const skBones = HB.map(() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 8), skMat); skel.add(m); return m; });
@@ -114,18 +118,27 @@ function frame() {
   ctl.update();
   if (D && bodyNodes.length) {
     const n = D.flags.length, t = Math.floor(((performance.now() - t0) / 1000) * D.fps) % n;
-    const P = D.robot_pos[t], Qt = D.robot_quat[t], r0 = P[0];
+    const P = D.robot_pos[t], Qt = D.robot_quat[t], r0 = D.robot_pos[0][0];
     for (let i = 0; i < bodyNodes.length && i < P.length; i++) {
       bodyNodes[i].position.set(P[i][0] - r0[0], P[i][1] - r0[1], P[i][2]);
       bodyNodes[i].quaternion.set(Qt[i][1], Qt[i][2], Qt[i][3], Qt[i][0]);
     }
+    // both actors really travel; the camera follows them
+    const h = D.human[t], h0 = D.human[0][0];
+    const hp = new THREE.Vector3(h[0][1] - h0[1] - LANE, 0, h[0][0] - h0[0]);
+    const rp = new THREE.Vector3(P[0][1] - r0[1] + LANE, 0, P[0][0] - r0[0]);
+    const mid = hp.clone().add(rp).multiplyScalar(0.5); mid.y = 0.8;
+    const dv = mid.clone().sub(ctl.target);
+    ctl.target.add(dv); cam.position.add(dv);
+    grid.position.set(Math.round(mid.x / 0.25) * 0.25, 0.001, Math.round(mid.z / 0.25) * 0.25);
+    floor.position.set(mid.x, 0, mid.z);
+    puppet.root.position.set(hp.x, 0, hp.z);
     const f = D.flags[t];
     for (const m of robotMeshes) m.material = f ? badMat : (m.userData.dark ? darkMat : robotMat);
-    if (motion && puppet.vrm) { puppet.t = t / D.fps; puppet.update(0); puppet.vrm.scene.visible = mode === 'character'; }
+    if (motion && puppet.vrm) { puppet.t = t / D.fps; puppet.blend = 0; puppet.update(1 / 60); puppet.vrm.scene.visible = mode === 'character'; }
     skel.visible = mode === 'skeleton' || !motion || !puppet.vrm;
     if (skel.visible) {
-      const h = D.human[t], h0 = h[0];
-      const pts = h.map(p => new THREE.Vector3(p[0] - h0[0] - 0.7, p[2], -(p[1] - h0[1])));
+      const pts = h.map(p => new THREE.Vector3(p[1] - h0[1] - LANE, p[2], p[0] - h0[0]));
       HB.forEach(([a, b], i) => { const m = skBones[i], dv = new THREE.Vector3().subVectors(pts[b], pts[a]), L = dv.length();
         m.position.copy(pts[a]).addScaledVector(dv, 0.5); m.scale.set(1, L, 1); m.quaternion.setFromUnitVectors(upv, dv.normalize()); });
     }
@@ -151,4 +164,7 @@ const avatars = await fetch('api/avatars.json').then(r => r.json()).catch(() => 
 await buildRobot();
 await load(idx.find(c => !c.passed)?.clip || idx[0].clip);
 frame();
-if (avatars[0]) puppet.load(avatars[0].url.replace(/^\//, '')).then(() => motion && puppet.play(motion, { loop: true, snap: true })).catch(() => null);
+const av = avatars[1] || avatars[0];
+if (av) puppet.load(av.url.replace(/^\//, '')).then(() => motion && puppet.play(motion, { loop: true, snap: true })).catch(() => null);
+
+window.MMH = { puppet, get D() { return D; }, get motion() { return motion; } };

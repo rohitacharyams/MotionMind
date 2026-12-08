@@ -22,6 +22,22 @@ Same 12 LAFAN1 clips, same 10 s window (frames 30-330 @ 30 fps), same checker (`
 
 Gate pass: ours 3/12 (dance1, jumps1, pushAndStumble1), GMR 0/12.
 
+## Fidelity + physics (scripts/robot/bench.py, same 12 clips), medians ours / GMR
+| metric | ours | GMR | meaning |
+|---|---|---|---|
+| pose_err_cm | 9.67 | 10.07 | body-shape error vs leg-scaled human, after best rotation (lower = closer to the human) |
+| travel_ratio | 1.04 | 1.21 | robot pelvis path / scaled human path (1.0 = same travel) |
+| residual_bw | 0.25 | 0.37 | pelvis-holding force needed while PD-tracking in MuJoCo, x body weight (lower = more physically consistent) |
+| sat_frac | 0.000 | 0.002 | share of joint-steps at the torque limit |
+| track_rad | 0.038 | 0.061 | RMS joint tracking error with assist |
+| survive_s | 1.43 | 1.27 | seconds before falling with joint PD only |
+
+Both simulated on the same G1 MJCF with Unitree torque limits. Read with care:
+- survive_s: joint PD has no balance controller, so BOTH fall in ~1.3-1.4 s. It is not evidence either can be performed; that needs a trained tracking policy.
+- travel_ratio: GMR is ~1.2 on every clip, which looks like a different root-scaling convention (GMR scales by human height; we compare against leg-length scaling), not random error.
+- GMR's own G1 model has tighter joint limits than ours (hips +-1.57 vs up to +-2.9), so our checker's joint-limit column is not a like-for-like constraint.
+- pose_err is close (0.4 cm apart): ours is NOT materially less faithful despite foot locking and stride limits.
+
 ## Caveats (must be stated whenever this is quoted)
 - Kinematic checks only. Neither output has been tracked by a policy (BeyondMimic etc.), which is the real test.
 - NOT measured: fidelity to the human (pose/trajectory error). Our retargeter deliberately changes the motion

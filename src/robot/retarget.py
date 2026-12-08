@@ -195,7 +195,9 @@ class Retargeter:
         # generic floor non-penetration term instead.
         tilt = H[:, SMPL["spine3"], 2] - H[:, SMPL["pelvis"], 2]
         prone = tilt < 0.12
+        toe = contact & prone[:, None]          # feet resting on the toes: pin xy, leave height/angle free
         contact = contact & ~prone[:, None]
+        toe_lock: list[np.ndarray | None] = [None, None]
         human_leg = np.median(np.linalg.norm(H[:, SMPL["l_hip"]] - H[:, SMPL["l_knee"]], axis=1)
                               + np.linalg.norm(H[:, SMPL["l_knee"]] - H[:, SMPL["l_ankle"]], axis=1))
         s = self.robot_leg / human_leg      # limb lengths don't change with pose (pelvis height does)
@@ -244,6 +246,12 @@ class Retargeter:
                     tgt[fb] = lock[k]
                 else:
                     lock[k] = None
+                    if toe[t, k]:
+                        if toe_lock[k] is None:
+                            toe_lock[k] = tgt[fb][:2].copy()
+                        tgt[fb][:2] = toe_lock[k]
+                        continue
+                    toe_lock[k] = None
                     tgt[fb][2] = max(tgt[fb][2], self.ankle_h[k] + 0.05)   # swing-foot clearance
             q_prev = q.copy()
             for _ in range(iters * 8 if t == 0 else iters):
@@ -256,6 +264,8 @@ class Retargeter:
                     bid = self.bids[body]
                     mujoco.mj_jacBody(m, d, Jp, Jr, bid)
                     k = self.t.foot_bodies.index(body) if body in self.t.foot_bodies else -1
+                    if k >= 0 and toe[t, k]:
+                        w *= 15.0
                     if k >= 0 and contact[t, k]:
                         w *= 15.0
                         ez = np.cross(d.xmat[bid].reshape(3, 3)[:, 2], up)   # keep sole flat
