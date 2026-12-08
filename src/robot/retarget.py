@@ -198,6 +198,8 @@ class Retargeter:
         toe = contact & prone[:, None]          # feet resting on the toes: pin xy, leave height/angle free
         contact = contact & ~prone[:, None]
         toe_lock: list[np.ndarray | None] = [None, None]
+        lift = [0, 0]                           # frames left in the vertical lift-off phase
+        last_lock: list[np.ndarray | None] = [None, None]
         human_leg = np.median(np.linalg.norm(H[:, SMPL["l_hip"]] - H[:, SMPL["l_knee"]], axis=1)
                               + np.linalg.norm(H[:, SMPL["l_knee"]] - H[:, SMPL["l_ankle"]], axis=1))
         s = self.robot_leg / human_leg      # limb lengths don't change with pose (pelvis height does)
@@ -245,6 +247,8 @@ class Retargeter:
                         lock[k], since[k] = np.r_[p, self.ankle_h[k]], t
                     tgt[fb] = lock[k]
                 else:
+                    if lock[k] is not None:
+                        last_lock[k], lift[k] = lock[k].copy(), 2
                     lock[k] = None
                     if toe[t, k]:
                         if toe_lock[k] is None:
@@ -252,6 +256,10 @@ class Retargeter:
                         tgt[fb][:2] = toe_lock[k]
                         continue
                     toe_lock[k] = None
+                    if lift[k] > 0:                     # leave the floor vertically, then swing
+                        tgt[fb] = np.r_[last_lock[k][:2], self.ankle_h[k] + 0.05 * (3 - lift[k]) / 2]
+                        lift[k] -= 1
+                        continue
                     tgt[fb][2] = max(tgt[fb][2], self.ankle_h[k] + 0.05)   # swing-foot clearance
             q_prev = q.copy()
             for _ in range(iters * 8 if t == 0 else iters):
@@ -271,13 +279,18 @@ class Retargeter:
                         ez = np.cross(d.xmat[bid].reshape(3, 3)[:, 2], up)   # keep sole flat
                         A += w * Jr.T @ Jr
                         b += w * Jr.T @ ez
+                    elif k >= 0 and not toe[t, k] and not prone[t] and d.xpos[bid][2] < self.ankle_h[k] + 0.12:
+                        # swing: keep the sole near level so the toe/heel can't scrape the floor
+                        ez = np.cross(d.xmat[bid].reshape(3, 3)[:, 2], up)
+                        A += 20.0 * Jr.T @ Jr
+                        b += 20.0 * Jr.T @ ez
                     e = tgt[body] - d.xpos[bid]
                     A += w * Jp.T @ Jp
                     b += w * Jp.T @ e
                     if k >= 0 and not contact[t, k] and d.xpos[bid][2] < self.ankle_h[k] + 0.045:
                         jz = Jp[2]                      # unplanted foot near the floor: lift it hard
-                        A += 40.0 * np.outer(jz, jz)
-                        b += 40.0 * jz * (self.ankle_h[k] + 0.05 - d.xpos[bid][2])
+                        A += 300.0 * np.outer(jz, jz)
+                        b += 300.0 * jz * (self.ankle_h[k] + 0.05 - d.xpos[bid][2])
                 planted = [(d.xpos[self.foot_ids[k]] + d.xmat[self.foot_ids[k]].reshape(3, 3) @ self.sole_off[k])[:2]
                            for k in range(2) if contact[t, k]]
                 if balance and planted and static[t]:
@@ -308,6 +321,12 @@ class Retargeter:
                 if t > 0:   # temporal smoothness: prefer the previous frame's solution (kills IK chatter)
                     A[self.dadr, self.dadr] += 0.1
                     b[self.dadr] += 0.1 * (q_prev[self.qadr] - q[self.qadr])
+                    # root too: pelvis height/orientation must not chatter frame to frame
+                    dr = np.zeros(6)
+                    mujoco.mj_differentiatePos(m, dr_full := np.zeros(nv), 1.0, q, q_prev)
+                    dr = dr_full[:6]
+                    A[np.arange(6), np.arange(6)] += 2.0
+                    b[:6] += 2.0 * dr
                 dlo = np.full(nv, -np.inf)
                 dhi = np.full(nv, np.inf)
                 dlo[self.dadr] = self.lo - q[self.qadr]
